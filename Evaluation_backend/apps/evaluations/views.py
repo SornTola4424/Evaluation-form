@@ -21,6 +21,41 @@ from .serializers import (
 )
 from .services.oracle_procs import OracleEvaluationProcs
 
+from apps.organization.models import UserOrgMembership
+from django.db import models
+
+class TeamEvaluationsListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: EvaluationAssignmentListSerializer(many=True)})
+    def get(self, request):
+        user = request.user
+        if user.is_superuser or user.is_staff:
+            qs = EvaluationAssignment.objects.all()
+        else:
+            subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
+            qs = EvaluationAssignment.objects.filter(
+                models.Q(evaluator=user) | models.Q(evaluatee_id__in=subordinate_ids)
+            )
+
+        cycle_id = request.query_params.get('cycle_id')
+        if cycle_id:
+            qs = qs.filter(cycle_id=cycle_id)
+
+        status_param = request.query_params.get('status')
+        if status_param:
+            qs = qs.filter(status=status_param)
+
+        qs = qs.select_related(
+            'cycle', 'form', 'evaluatee', 'evaluator', 'evaluation'
+        ).prefetch_related(
+            'evaluatee__memberships__org_unit'
+        ).order_by('-due_date', '-id')
+
+        serializer = EvaluationAssignmentListSerializer(qs, many=True)
+        return Response(serializer.data)
+
+
 class MyEvaluationsListView(APIView):
     permission_classes = [IsAuthenticated]
 

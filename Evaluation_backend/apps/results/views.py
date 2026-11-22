@@ -253,3 +253,70 @@ class ApplyCalibrationView(APIView):
             "final_grade": result.final_grade,
             "status": result.status,
         })
+
+
+class TeamResultsListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: EvaluationResultListSerializer(many=True)})
+    def get(self, request):
+        user = request.user
+        from apps.organization.models import UserOrgMembership
+        from django.db import models
+        if user.is_superuser or user.is_staff:
+            qs = EvaluationResult.objects.all()
+        else:
+            subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
+            qs = EvaluationResult.objects.filter(models.Q(evaluatee_id__in=subordinate_ids) | models.Q(evaluatee=user))
+
+        cycle_id = request.query_params.get('cycle_id')
+        if cycle_id:
+            qs = qs.filter(cycle_id=cycle_id)
+
+        qs = qs.select_related('cycle', 'evaluatee').order_by('-final_score', '-id')
+        serializer = EvaluationResultListSerializer(qs, many=True)
+        return Response(serializer.data)
+
+
+class ApproveResultView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            result = EvaluationResult.objects.select_related('cycle').get(pk=pk)
+        except EvaluationResult.DoesNotExist:
+            raise NotFound("Result not found")
+
+        from .models import WorkflowStep, ResultApproval
+        step = WorkflowStep.objects.filter(cycle=result.cycle).first()
+        if not step:
+            step = WorkflowStep.objects.create(
+                cycle=result.cycle,
+                step_order=1,
+                step_name="Manager Review",
+                is_blocking=True
+            )
+
+        comment = request.data.get('comment', 'Approved by manager')
+        now = timezone.now()
+
+        with transaction.atomic():
+            ResultApproval.objects.create(
+                result=result,
+                step=step,
+                approver=request.user,
+                action='APPROVED',
+                comment_text=comment,
+                action_at=now
+            )
+            result.status = ResultStatus.APPROVED
+            result.updated_at = now
+            result.save(update_fields=['status', 'updated_at'])
+
+        return Response({
+            "success": True,
+            "message": "Evaluation result approved successfully",
+            "result_id": result.id,
+            "status": result.status
+        })
+

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 const BACKEND_URL = process.env.BACKEND_INTERNAL_URL || "http://localhost:8000/api/v1";
 
-export async function handleProxy(
+async function handleProxy(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
