@@ -1,0 +1,53 @@
+{
+  "common": {
+    "appName": "Evaluation Management System",
+    "dashboard": "Dashboard",
+    "myEvaluations": "My Evaluations",
+    "teamReviews": "Team Reviews",
+    "forms": "Evaluation Forms",
+    "cycles": "Evaluation Cycles",
+    "results": "Results & Reports",
+    "goals": "Goals & OKRs",
+    "admin": "Administration",
+    "settings": "Settings",
+    "profile": "Profile",
+    "logout": "Sign Out",
+    "loading": "Loading...",
+    "save": "Save",
+    "submit": "Submit",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "search": "Search...",
+    "notifications": "Notifications",
+    "markAllAsRead": "Mark all as read",
+    "noNotifications": "No new notifications",
+    "english": "English",
+    "khmer": "Khmer (ភាសាខ្មែរ)",
+    "darkMode": "Dark Mode",
+    "lightMode": "Light Mode"
+  },
+  "auth": {
+    "signInTitle": "Welcome Back",
+    "signInSubtitle": "Sign in to your evaluation account",
+    "username": "Username",
+    "password": "Password",
+    "usernamePlaceholder": "Enter username or employee code",
+    "passwordPlaceholder": "Enter your password",
+    "signInButton": "Sign In",
+    "signingIn": "Authenticating...",
+    "loginFailed": "Invalid username or password. Please try again."
+  },
+  "dashboard": {
+    "welcome": "Welcome back",
+    "subtitle": "Here is an overview of your evaluation activities and cycle progress.",
+    "pendingEvaluations": "Pending Evaluations",
+    "completedEvaluations": "Completed",
+    "activeCycles": "Active Cycles",
+    "teamAverage": "Team Average Score",
+    "quickActions": "Quick Actions",
+    "startEvaluation": "Start Pending Review",
+    "viewResults": "View Latest Results",
+    "myGoals": "Update Goals"
+  }
+}

@@ -44,3 +44,22 @@ This log documents architectural, infrastructural, and design decisions made for
 ## 5. Test Runner & Verification
 - Configured `test_runner.ExistingDBTestRunner` so unit and integration tests run directly against the Oracle schema without requiring SYSDBA/CREATE TABLESPACE privileges.
 - Verified test suite: JWT authentication, health check endpoint, PL/SQL scoring engine wrappers, and profile retrieval all pass with 100% success.
+
+---
+
+## 6. Frontend Foundation & BFF Architecture (Phase 6)
+- **TypeScript OpenAPI Schema:** Generated strongly typed schema definition in `src/lib/api/schema.d.ts` from backend OpenAPI spec (`openapi-typescript`).
+- **BFF Security (Backend-for-Frontend):**
+  - Next.js route handlers (`/api/auth/login`, `/api/auth/logout`, `/api/auth/session`) proxy authentication requests to Django.
+  - JWT tokens (`access_token`, `refresh_token`) are strictly stored in `httpOnly`, `SameSite=lax`, `Secure` cookies. No access or refresh token is ever exposed to client-side JavaScript or localStorage.
+- **API Proxy with Silent Refresh:**
+  - Route handler `src/app/api/proxy/[...path]/route.ts` intercepts all client requests, automatically injecting the Bearer access token.
+  - If a `401 Unauthorized` is encountered, the proxy automatically initiates token refresh against `/api/v1/auth/refresh/` using the httpOnly refresh cookie, updates client cookies, and re-executes the original query transparently.
+- **Middleware Route Protection:**
+  - `src/middleware.ts` gates all `/(app)` pages, redirecting unauthenticated users to `/login?from=...`, and redirecting authenticated users from `/login` directly to `/dashboard`.
+- **i18n & Theme:**
+  - Integrated `next-intl` with English (`en`) and Khmer (`km`) language catalogs in `src/messages/`.
+  - Light/Dark mode toggling driven by CSS variables and HTML class state.
+- **App Shell & Avatar:**
+  - Built responsive `(app)/layout.tsx` featuring `Sidebar` with role-based navigation and `Topbar` with notification alerts and language switchers.
+  - `<UserAvatar>` component built with binary BLOB loading from `/api/v1/users/{id}/avatar` and fallback to user initials.
