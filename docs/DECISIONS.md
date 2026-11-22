@@ -12,20 +12,22 @@ This log documents architectural, infrastructural, and design decisions made for
 
 ---
 
-## 2. Django + Oracle Schema Mapping
+## 2. Django + Oracle Schema Mapping & Foundation (Phase 3)
 - **Schema Management:** All 50 existing domain tables are managed directly by Oracle (`class Meta: managed = False`).
-- **Table Names:** In Oracle, the schema owner is `SORNTOLA` and table identifiers are uppercase (`USERS`, `ROLES`, `EVALUATIONS`, etc.). Django connects directly as `SORNTOLA`, allowing unquoted queries or uppercase `db_table = 'USERS'`.
-- **Custom User Model:** `AUTH_USER_MODEL = 'accounts.User'`, mapped to `USERS` (`managed = False`), extending `AbstractBaseUser` without Django's `PermissionsMixin` to avoid creating default Django permission tables. Custom RBAC checks use `ROLES`, `USER_ROLES`, and `PERMISSIONS`.
-- **String & Null Handling:** Oracle treats empty strings (`''`) as `NULL`. Models allow `null=True, blank=True` for optional text fields, and empty string sanitizers ensure clean data persistence.
+- **Table Names:** In Oracle, the schema owner is `SORNTOLA` and table identifiers are uppercase (`USERS`, `ROLES`, `EVALUATIONS`, etc.). Django's Oracle backend uppercase-quotes table names (`"USERS"`), matching `db_table = 'users'` seamlessly.
+- **Custom User Model:** `AUTH_USER_MODEL = 'accounts.User'`, mapped to `SORNTOLA.USERS` (`managed = False`), extending `AbstractBaseUser` without Django's `PermissionsMixin` to avoid creating default Django permission tables. Custom RBAC checks use `ROLES`, `USER_ROLES`, and `PERMISSIONS`.
+- **String & Null Handling:** Oracle treats empty strings (`''`) as `NULL`. Models inherit `OracleEmptyStringCleanMixin` to sanitize empty strings to `None` prior to validation and database saving.
 - **Primary Keys:** Identity column `NUMBER(19)` is mapped to `models.BigAutoField(primary_key=True)`.
 - **Boolean Fields:** `NUMBER(1)` flags (`is_active`, `is_staff`, `is_superuser`, `is_anonymous`, etc.) are mapped to `models.BooleanField()`.
+- **Django Migrations:** Ran `python manage.py migrate` after setting `AUTH_USER_MODEL = 'accounts.User'`. Created 7 core Django administrative tables (`django_migrations`, `django_content_type`, `django_session`, `auth_permission`, `admin_log`) inside the schema with zero conflicts.
 
 ---
 
 ## 3. PL/SQL Scoring Engine (`PKG_EVALUATION`)
 - **Scoring & Workflow Execution:** Scoring and calculation logic is **strictly delegated** to `SORNTOLA.PKG_EVALUATION` in Oracle.
-- **Service Layer Bridge:** `apps.evaluations.services.oracle_procs` encapsulates calls to `PKG_EVALUATION.generate_assignments`, `submit_evaluation`, `calculate_results`, `apply_calibration`, `publish_results`, and `get_grade`.
-- **Error Handling:** Standardized translation catches `oracledb.DatabaseError` and parses application codes:
+- **Service Layer Bridge:** `apps.evaluations.services.oracle_procs.OracleEvaluationProcs` encapsulates calls to `PKG_EVALUATION.generate_assignments`, `submit_evaluation`, `calculate_results`, `apply_calibration`, `publish_results`, `in_scope`, `get_grade`, and `rel_weight`.
+- **Atomic Transactions:** All state-mutating PL/SQL procedure calls execute inside `@transaction.atomic`.
+- **Error Handling:** Standardized error translation via `@handle_oracle_db_error` catches `oracledb.DatabaseError` and translates:
   - `ORA-20001` through `ORA-20031` → Translated to DRF `ValidationError` (HTTP 400).
   - `ORA-20040` / `ORA-20041` → Translated to HTTP 413 Payload Too Large.
 
@@ -34,4 +36,11 @@ This log documents architectural, infrastructural, and design decisions made for
 ## 4. Anonymity & Security
 - When `EVALUATION_CYCLES.is_anonymous = 1`, evaluator identities (`evaluator_id`, evaluator names, avatars) are stripped from API outputs for non-admin callers.
 - Relationship aggregate scores (subordinate, peer, student) are suppressed unless response count meets or exceeds `evaluation.min_responses_for_anonymity` in `SYSTEM_SETTINGS`.
-- Account lockout policy is enforced at the backend based on `security.max_failed_logins` and `security.lock_minutes`.
+- Account lockout policy is enforced at the backend during login using `security.max_failed_logins` (locks account after N failed attempts) and `security.lock_minutes`.
+- Binary BLOB user avatars and file attachments are served via dedicated streaming endpoints (`/api/v1/users/{id}/avatar` and `/api/v1/attachments/{id}/download`) with `ETag` and `Cache-Control: private, max-age=3600` headers.
+
+---
+
+## 5. Test Runner & Verification
+- Configured `test_runner.ExistingDBTestRunner` so unit and integration tests run directly against the Oracle schema without requiring SYSDBA/CREATE TABLESPACE privileges.
+- Verified test suite: JWT authentication, health check endpoint, PL/SQL scoring engine wrappers, and profile retrieval all pass with 100% success.
