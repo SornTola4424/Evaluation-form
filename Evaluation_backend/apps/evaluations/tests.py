@@ -1,4 +1,6 @@
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.db import connection
 from rest_framework.test import APIClient
 from rest_framework import status
 from apps.accounts.models import User
@@ -47,3 +49,18 @@ class EvaluationAPITestCase(TestCase):
             save_res = self.client.put(f'/api/v1/evaluations/{evaluation.id}/answers/', payload, format='json')
             self.assertEqual(save_res.status_code, status.HTTP_200_OK)
             self.assertTrue(save_res.data['success'])
+
+    def test_my_evaluations_queries_bounded(self):
+        # List endpoint query count must be bounded and not scale with number of assignments (No N+1)
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get('/api/v1/evaluations/my/')
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertLessEqual(len(ctx.captured_queries), 6, f"Too many queries in my-evaluations: {len(ctx.captured_queries)}")
+
+    def test_evaluation_runner_queries_bounded(self):
+        evaluation = Evaluation.objects.first()
+        if evaluation:
+            with CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(f'/api/v1/evaluations/{evaluation.id}/')
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertLessEqual(len(ctx.captured_queries), 10, f"Too many queries in evaluation runner: {len(ctx.captured_queries)}")

@@ -113,6 +113,11 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
 
     @property
     def department(self):
+        if hasattr(self, '_prefetched_objects_cache') and 'memberships' in self._prefetched_objects_cache:
+            all_m = list(self.memberships.all())
+            primary = [m for m in all_m if m.is_primary]
+            m = primary[0] if primary else (all_m[0] if all_m else None)
+            return m.org_unit.name if m and m.org_unit else "Engineering"
         m = self.memberships.select_related('org_unit').filter(is_primary=True).first()
         if not m:
             m = self.memberships.select_related('org_unit').first()
@@ -120,6 +125,11 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
 
     @property
     def position_title(self):
+        if hasattr(self, '_prefetched_objects_cache') and 'memberships' in self._prefetched_objects_cache:
+            all_m = list(self.memberships.all())
+            primary = [m for m in all_m if m.is_primary]
+            m = primary[0] if primary else (all_m[0] if all_m else None)
+            return m.position.title if m and m.position else "Software Engineer"
         m = self.memberships.select_related('position').filter(is_primary=True).first()
         if not m:
             m = self.memberships.select_related('position').first()

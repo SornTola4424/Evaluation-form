@@ -154,7 +154,14 @@ class CalibrationResultsListView(APIView):
 
     @extend_schema(responses={200: dict})
     def get(self, request):
-        qs = EvaluationResult.objects.select_related('cycle', 'evaluatee').prefetch_related('adjustments__adjusted_by')
+        qs = EvaluationResult.objects.select_related(
+            'cycle',
+            'evaluatee'
+        ).prefetch_related(
+            'adjustments__adjusted_by',
+            'evaluatee__memberships__org_unit',
+            'evaluatee__memberships__position'
+        )
         cycle_id = request.query_params.get('cycle_id')
         if cycle_id:
             qs = qs.filter(cycle_id=cycle_id)

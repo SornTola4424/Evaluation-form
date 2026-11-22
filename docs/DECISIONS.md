@@ -89,3 +89,42 @@ This log documents architectural, infrastructural, and design decisions made for
   - Integrated `Inter` and `Noto_Sans_Khmer` fonts for typography.
   - Integrated `sonner` toast alerts with richColors and top-right positioning.
   - Dark mode fully supported via `next-themes` and CSS variables.
+
+---
+
+## 8. Hardening, Security, Performance & Final Polish (Phase 8)
+- **CORS & CSRF Whitelist Lockdown:**
+  - Locked down `CORS_ALLOW_ALL_ORIGINS = False`.
+  - Configured `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` strictly to `http://localhost:3000` and `http://127.0.0.1:3000`.
+  - Preserved `CORS_ALLOW_CREDENTIALS = True` for authenticated cookie forwarding.
+- **Login Rate-Limiting:**
+  - Integrated `django-ratelimit` on `CustomLoginView` (`@method_decorator(ratelimit(key='ip', rate='5/m', method='POST', block=True), name='post')`).
+  - Brute-force attacks are halted after 5 attempts/minute/IP, returning clean HTTP 429 Too Many Requests response with informative message.
+- **Global Oracle Exception Envelope:**
+  - Hardened `apps.common.exceptions.custom_exception_handler` to consistently return standard error payload:
+    `{"error": "...", "code": status_code, "success": false, "details": ...}`.
+  - Automatically parses Oracle errors:
+    - `ORA-20001` through `ORA-20031` → Translated to HTTP 400 Bad Request.
+    - `ORA-20040` / `ORA-20041` → Translated to HTTP 413 Payload Too Large.
+    - Rate limit blocks → Translated to HTTP 429 Too Many Requests.
+- **N+1 Query Elimination & Constant Bounded Queries:**
+  - Deployed `.select_related()` and `.prefetch_related()` across heavy endpoints:
+    - `CalibrationResultsListView`: Prefetches `cycle`, `evaluatee`, `adjustments__adjusted_by`, `evaluatee__memberships__org_unit`, `evaluatee__memberships__position`.
+    - `EvaluationDetailView`: Prefetches `assignment__cycle`, `assignment__form`, `assignment__evaluatee__memberships__org_unit`, `assignment__form__sections__questions__options`, `assignment__form__sections__questions__scale__levels`, `assignment__form__sections__questions__competency`, `answers`.
+    - `MyEvaluationsListView`: Prefetches `cycle`, `form`, `evaluatee`, `evaluator`, `evaluation`, and `evaluatee__memberships__org_unit`.
+  - In-memory sorting and cached evaluation to preserve prefetched sets without re-querying (`form.sections.all()`, `section.questions.all()`, `result.adjustments.all()`).
+  - Module-level dictionary cache for `RatingBand` colors to eliminate repeated database queries per table row.
+  - Result: Evaluation runner queries dropped from 34 to 9 queries total; calibration board queries dropped to 5 queries total.
+- **BLOB Deferral & Binary Serving:**
+  - List endpoints defer heavy BLOB fields (`file_data` on `Attachment`, `image_data` and `thumbnail_data` on `UserAvatar`).
+  - Raw binary BLOBs are served exclusively through streaming endpoints with MD5 ETags and 1-hour cache control.
+- **Testing Suites:**
+  - Django test suite (`python manage.py test`) and Pytest suite (`pytest -v`) with 15 passing automated tests including query count assertions using `CaptureQueriesContext`.
+  - Frontend Playwright E2E test suite in `evaluation_front/tests/e2e/flow.spec.ts` covering critical path:
+    1. Security check: Zero tokens in `localStorage`.
+    2. Admin dashboard status & PKG_EVALUATION verification.
+    3. Evaluation runner, rating scales, draft autosave, and submission.
+    4. Calibration board score distribution & PL/SQL score adjustment.
+    5. Results dashboard, Recharts radar chart rendering, and employee acknowledgment.
+    6. Authentication BFF logout and cookie clearance.
+

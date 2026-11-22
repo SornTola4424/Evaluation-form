@@ -35,19 +35,24 @@ class MyEvaluationsListView(APIView):
         if status_param:
             qs = qs.filter(status=status_param)
 
-        qs = qs.select_related('cycle', 'form', 'evaluatee', 'evaluator').order_by('-due_date', '-id')
+        qs = qs.select_related(
+            'cycle', 'form', 'evaluatee', 'evaluator', 'evaluation'
+        ).prefetch_related(
+            'evaluatee__memberships__org_unit'
+        ).order_by('-due_date', '-id')
 
-        # Auto-create draft Evaluation records for any assignments that do not have one yet
-        for asg in qs:
-            if not hasattr(asg, 'evaluation'):
-                Evaluation.objects.create(
-                    assignment=asg,
-                    status=EvaluationStatus.DRAFT,
-                )
+        asgs = list(qs)
+        needed = [asg for asg in asgs if not hasattr(asg, 'evaluation') or getattr(asg, 'evaluation', None) is None]
+        if needed:
+            with transaction.atomic():
+                for asg in needed:
+                    Evaluation.objects.create(
+                        assignment=asg,
+                        status=EvaluationStatus.DRAFT,
+                    )
+            asgs = list(qs.all())
 
-        # Re-fetch with evaluation joined
-        qs = qs.select_related('evaluation')
-        serializer = EvaluationAssignmentListSerializer(qs, many=True)
+        serializer = EvaluationAssignmentListSerializer(asgs, many=True)
         return Response(serializer.data)
 
 
@@ -63,8 +68,10 @@ class EvaluationDetailView(APIView):
                 'assignment__evaluatee',
                 'assignment__evaluator'
             ).prefetch_related(
-                'assignment__form__sections__questions__options',
+                'assignment__evaluatee__memberships__org_unit',
                 'assignment__form__sections__questions__scale__levels',
+                'assignment__form__sections__questions__options',
+                'assignment__form__sections__questions__competency',
                 'answers'
             ).get(pk=pk)
         except Evaluation.DoesNotExist:

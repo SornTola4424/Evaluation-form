@@ -10,6 +10,17 @@ from .models import (
 )
 from apps.forms.models import RatingBand, Competency
 
+_BAND_COLOR_CACHE = None
+
+def get_grade_color_cached(grade_code):
+    global _BAND_COLOR_CACHE
+    if _BAND_COLOR_CACHE is None:
+        try:
+            _BAND_COLOR_CACHE = {b.grade_code: b.color_hex for b in RatingBand.objects.all()}
+        except Exception:
+            _BAND_COLOR_CACHE = {}
+    return _BAND_COLOR_CACHE.get(grade_code, '#16a34a')
+
 class RatingBandSerializer(serializers.ModelSerializer):
     class Meta:
         model = RatingBand
@@ -45,8 +56,7 @@ class EvaluationResultListSerializer(serializers.ModelSerializer):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
 
     def get_color_hex(self, obj):
-        band = RatingBand.objects.filter(grade_code=obj.final_grade).first()
-        return band.color_hex if band else '#16a34a'
+        return get_grade_color_cached(obj.final_grade)
 
 
 class CompetencyScoreItemSerializer(serializers.ModelSerializer):
@@ -246,15 +256,23 @@ class CalibrationResultItemSerializer(serializers.ModelSerializer):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
 
     def get_grade_color_hex(self, obj):
-        band = RatingBand.objects.filter(grade_code=obj.final_grade).first()
-        return band.color_hex if band else '#16a34a'
+        return get_grade_color_cached(obj.final_grade)
+
+    def _get_latest_adjustment(self, obj):
+        if hasattr(obj, '_prefetched_objects_cache') and 'adjustments' in obj._prefetched_objects_cache:
+            adjs = list(obj.adjustments.all())
+            if adjs:
+                adjs.sort(key=lambda a: a.adjusted_at or a.id, reverse=True)
+                return adjs[0]
+            return None
+        return obj.adjustments.order_by('-adjusted_at').first()
 
     def get_latest_adjustment_reason(self, obj):
-        adj = obj.adjustments.order_by('-adjusted_at').first()
+        adj = self._get_latest_adjustment(obj)
         return adj.reason if adj else None
 
     def get_latest_adjusted_by(self, obj):
-        adj = obj.adjustments.order_by('-adjusted_at').first()
+        adj = self._get_latest_adjustment(obj)
         return (adj.adjusted_by.get_full_name() or adj.adjusted_by.username) if adj else None
 
 

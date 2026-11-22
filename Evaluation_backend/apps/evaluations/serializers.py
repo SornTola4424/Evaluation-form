@@ -148,11 +148,11 @@ class FormSectionDetailSerializer(serializers.ModelSerializer):
 
     def get_questions(self, obj):
         rel = self.context.get('relationship_type', 'ALL')
-        # Filter visible_to: 'ALL' or matching relationship_type
-        visible_questions = [
-            q for q in obj.questions.all().order_by('sort_order')
+        # Filter visible_to in memory without issuing a separate query per section
+        visible_questions = sorted([
+            q for q in obj.questions.all()
             if q.visible_to in ('ALL', rel)
-        ]
+        ], key=lambda q: q.sort_order)
         return FormQuestionDetailSerializer(visible_questions, many=True, context=self.context).data
 
 
@@ -216,7 +216,7 @@ class EvaluationDetailSerializer(serializers.ModelSerializer):
     def get_form(self, obj):
         form = obj.assignment.form
         context = {'relationship_type': obj.assignment.relationship_type}
-        sections = form.sections.all().order_by('sort_order')
+        sections = sorted(form.sections.all(), key=lambda s: s.sort_order)
         return {
             'id': form.id,
             'name': form.name,

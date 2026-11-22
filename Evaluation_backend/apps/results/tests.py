@@ -1,4 +1,6 @@
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.db import connection
 from rest_framework.test import APIClient
 from rest_framework import status
 from apps.accounts.models import User
@@ -28,3 +30,10 @@ class ResultsAPITestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('results', response.data)
         self.assertIn('sessions', response.data)
+
+    def test_calibration_board_num_queries_bounded(self):
+        # Calibration board should have a constant bounded number of queries regardless of items (No N+1)
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get('/api/v1/calibration/results/')
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertLessEqual(len(ctx.captured_queries), 8, f"Too many queries in calibration board: {len(ctx.captured_queries)}")

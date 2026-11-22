@@ -47,3 +47,18 @@ class AccountsAuthTestCase(SimpleTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['username'], 'admin')
         self.assertIn('SUPER_ADMIN', response.data['roles'])
+
+    def test_oracle_error_translation_handler(self):
+        from apps.common.exceptions import parse_oracle_error
+        # ORA-20001 (Missing required answer) should translate to ValidationError (HTTP 400)
+        ora_exc = Exception("ORA-20001: All required questions in section must be answered before submission\nORA-06512: at SORNTOLA.PKG_EVALUATION")
+        parsed = parse_oracle_error(ora_exc)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed.status_code, 400)
+        self.assertIn("All required questions in section must be answered", str(parsed))
+
+        # ORA-20040 (Oversized image) should translate to PayloadTooLarge (HTTP 413)
+        ora_large = Exception("ORA-20040: Avatar image exceeds 2MB limit\nORA-06512")
+        parsed_large = parse_oracle_error(ora_large)
+        self.assertIsNotNone(parsed_large)
+        self.assertEqual(parsed_large.status_code, 413)

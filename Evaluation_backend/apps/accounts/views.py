@@ -1,4 +1,6 @@
 import hashlib
+from django.utils.decorators import method_decorator
+from django_ratelimit.decorators import ratelimit
 from rest_framework import status, generics
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -13,6 +15,7 @@ from apps.accounts.serializers import (
     UserSummarySerializer
 )
 
+@method_decorator(ratelimit(key='ip', rate='5/m', method='POST', block=True), name='post')
 class CustomLoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
@@ -24,7 +27,7 @@ class CurrentUserProfileView(generics.RetrieveUpdateAPIView):
         return self.request.user
 
 class UserListView(generics.ListAPIView):
-    queryset = User.objects.filter(is_active=True).order_by('last_name', 'first_name')
+    queryset = User.objects.filter(is_active=True).prefetch_related('memberships__org_unit', 'memberships__position').order_by('last_name', 'first_name')
     serializer_class = UserSummarySerializer
     permission_classes = [IsAuthenticated]
 
