@@ -6,9 +6,11 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   ClipboardList,
+  Award,
   Users,
   FileSpreadsheet,
   RotateCw,
+  SlidersHorizontal,
   BarChart3,
   Target,
   ShieldCheck,
@@ -54,10 +56,23 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       icon: ClipboardList,
     },
     {
+      title: "My Results",
+      titleKm: "លទ្ធផលរបស់ខ្ញុំ",
+      href: "/my-results",
+      icon: Award,
+    },
+    {
       title: "Team Reviews",
       titleKm: "ការវាយតម្លៃក្រុម",
       href: "/team-reviews",
       icon: Users,
+      roles: ["SUPER_ADMIN", "HR_ADMIN", "MANAGER"],
+    },
+    {
+      title: "Calibration Board",
+      titleKm: "កែតម្រូវពិន្ទុ",
+      href: "/admin/calibration",
+      icon: SlidersHorizontal,
       roles: ["SUPER_ADMIN", "HR_ADMIN", "MANAGER"],
     },
     {

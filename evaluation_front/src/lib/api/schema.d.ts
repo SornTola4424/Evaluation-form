@@ -60,6 +60,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calibration/adjust/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_calibration_adjust_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calibration/results/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_calibration_results_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_evaluations_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations/{id}/answers/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["v1_evaluations_answers_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations/{id}/submit/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_evaluations_submit_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations/my/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_evaluations_my_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_results_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/{id}/acknowledge/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_results_acknowledge_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/{id}/appeal/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_results_appeal_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/my/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_results_my_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/": {
         parameters: {
             query?: never;
@@ -116,12 +276,195 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AcknowledgeRequest: {
+            comment?: string | null;
+        };
+        AnswerBatchItem: {
+            question_id: number;
+            /** Format: decimal */
+            rating_value?: string | null;
+            option_id?: number | null;
+            text_value?: string | null;
+            comment_text?: string | null;
+            /** @default false */
+            is_not_applicable: boolean;
+        };
+        AppealCreate: {
+            reason: string;
+        };
         /** @enum {unknown} */
         BlankEnum: "";
+        CalibrationAdjustRequest: {
+            /** @default 1 */
+            session_id: number;
+            result_id: number;
+            /** Format: decimal */
+            new_score: string;
+            reason: string;
+        };
+        CompetencyScoreItem: {
+            readonly id: number;
+            readonly competency_id: number;
+            readonly competency_code: string;
+            readonly competency_name: string;
+            readonly competency_name_km: string;
+            readonly category: string;
+            relationship_type?: string;
+            /** Format: decimal */
+            avg_score: string;
+            /** Format: int64 */
+            response_count?: number;
+        };
         /** @description Custom JWT serializer with account lockout protection and rich user payload. */
         CustomTokenObtainPair: {
             username: string;
             password: string;
+        };
+        EvaluationAnswer: {
+            readonly id: number;
+            readonly question_id: number;
+            /** Format: decimal */
+            rating_value?: string | null;
+            readonly option_id: number | null;
+            text_value?: string | null;
+            /** Format: decimal */
+            number_value?: string | null;
+            bool_value?: boolean | null;
+            /** Format: date */
+            date_value?: string | null;
+            comment_text?: string | null;
+            is_not_applicable?: boolean;
+            /** Format: date-time */
+            answered_at?: string;
+        };
+        EvaluationAssignmentList: {
+            readonly id: number;
+            readonly cycle_id: number;
+            readonly cycle_name: string;
+            readonly cycle_code: string;
+            readonly evaluatee_id: number;
+            readonly evaluatee_name: string;
+            readonly evaluatee_email: string;
+            readonly evaluatee_department: string;
+            readonly evaluator_id: number;
+            readonly evaluator_name: string;
+            relationship_type: components["schemas"]["RelationshipTypeEnum"];
+            /** Format: date */
+            due_date: string;
+            status?: components["schemas"]["EvaluationAssignmentListStatusEnum"];
+            readonly evaluation_id: string;
+            readonly evaluation_status: string;
+            /** Format: date-time */
+            created_at?: string;
+        };
+        /**
+         * @description * `PENDING` - Pending
+         *     * `IN_PROGRESS` - In Progress
+         *     * `SUBMITTED` - Submitted
+         *     * `OVERDUE` - Overdue
+         *     * `EXEMPTED` - Exempted
+         *     * `CANCELLED` - Cancelled
+         * @enum {string}
+         */
+        EvaluationAssignmentListStatusEnum: "PENDING" | "IN_PROGRESS" | "SUBMITTED" | "OVERDUE" | "EXEMPTED" | "CANCELLED";
+        EvaluationDetail: {
+            readonly id: number;
+            readonly assignment_id: number;
+            status?: components["schemas"]["EvaluationDetailStatusEnum"];
+            /** Format: decimal */
+            overall_score?: string | null;
+            overall_comment?: string | null;
+            strengths?: string | null;
+            improvements?: string | null;
+            /** Format: date-time */
+            started_at?: string | null;
+            /** Format: date-time */
+            submitted_at?: string | null;
+            /** Format: date-time */
+            locked_at?: string | null;
+            readonly assignment: string;
+            readonly form: string;
+            readonly answers: components["schemas"]["EvaluationAnswer"][];
+        };
+        /**
+         * @description * `DRAFT` - Draft
+         *     * `SUBMITTED` - Submitted
+         *     * `ACKNOWLEDGED` - Acknowledged
+         * @enum {string}
+         */
+        EvaluationDetailStatusEnum: "DRAFT" | "SUBMITTED" | "ACKNOWLEDGED";
+        EvaluationResultDetail: {
+            readonly id: number;
+            readonly cycle_id: number;
+            readonly cycle_name: string;
+            readonly cycle_code: string;
+            readonly evaluatee_id: number;
+            readonly evaluatee_name: string;
+            readonly evaluatee_email: string;
+            readonly evaluatee_department: string;
+            /** Format: decimal */
+            self_score?: string | null;
+            /** Format: decimal */
+            manager_score?: string | null;
+            /** Format: decimal */
+            peer_score?: string | null;
+            /** Format: decimal */
+            subordinate_score?: string | null;
+            /** Format: decimal */
+            student_score?: string | null;
+            /** Format: decimal */
+            calculated_score?: string | null;
+            /** Format: decimal */
+            calibrated_score?: string | null;
+            /** Format: decimal */
+            final_score?: string | null;
+            final_grade?: string | null;
+            /** Format: int64 */
+            rank_in_unit?: number | null;
+            /** Format: int64 */
+            response_count?: number;
+            status?: components["schemas"]["StatusF84Enum"];
+            summary_comment?: string | null;
+            /** Format: date-time */
+            published_at?: string | null;
+            /** Format: date-time */
+            acknowledged_at?: string | null;
+            readonly rating_band: string;
+            readonly radar_data: string;
+            readonly competency_scores: components["schemas"]["CompetencyScoreItem"][];
+            readonly is_anonymous: boolean;
+            readonly is_masked: string;
+            readonly mask_reason: string;
+            readonly can_acknowledge: string;
+            readonly can_appeal: string;
+            readonly has_appealed: string;
+        };
+        EvaluationResultList: {
+            readonly id: number;
+            readonly cycle_id: number;
+            readonly cycle_name: string;
+            readonly cycle_code: string;
+            readonly evaluatee_id: number;
+            readonly evaluatee_name: string;
+            /** Format: decimal */
+            calculated_score?: string | null;
+            /** Format: decimal */
+            calibrated_score?: string | null;
+            /** Format: decimal */
+            final_score?: string | null;
+            final_grade?: string | null;
+            readonly color_hex: string;
+            status?: components["schemas"]["StatusF84Enum"];
+            /** Format: date-time */
+            published_at?: string | null;
+            /** Format: date-time */
+            acknowledged_at?: string | null;
+        };
+        EvaluationSaveAnswers: {
+            answers?: components["schemas"]["AnswerBatchItem"][];
+            overall_comment?: string | null;
+            strengths?: string | null;
+            improvements?: string | null;
         };
         /**
          * @description * `MALE` - Male
@@ -163,12 +506,12 @@ export interface components {
             date_of_birth?: string | null;
             phone?: string | null;
             user_type?: components["schemas"]["UserTypeEnum"];
-            status?: components["schemas"]["StatusEnum"];
+            status?: components["schemas"]["UserProfileStatusEnum"];
             language?: string;
             timezone?: string;
             readonly is_staff?: boolean;
             readonly is_superuser?: boolean;
-            readonly roles?: string;
+            readonly roles?: string[];
             readonly avatar_url?: string;
             /** Format: date-time */
             readonly date_joined?: string;
@@ -176,13 +519,26 @@ export interface components {
             readonly last_login?: string | null;
         };
         /**
-         * @description * `ACTIVE` - Active
-         *     * `INACTIVE` - Inactive
-         *     * `SUSPENDED` - Suspended
-         *     * `TERMINATED` - Terminated
+         * @description * `SELF` - Self
+         *     * `MANAGER` - Manager
+         *     * `PEER` - Peer
+         *     * `SUBORDINATE` - Subordinate
+         *     * `STUDENT` - Student
+         *     * `EXTERNAL` - External
          * @enum {string}
          */
-        StatusEnum: "ACTIVE" | "INACTIVE" | "SUSPENDED" | "TERMINATED";
+        RelationshipTypeEnum: "SELF" | "MANAGER" | "PEER" | "SUBORDINATE" | "STUDENT" | "EXTERNAL";
+        /**
+         * @description * `DRAFT` - Draft
+         *     * `CALCULATED` - Calculated
+         *     * `CALIBRATED` - Calibrated
+         *     * `APPROVED` - Approved
+         *     * `PUBLISHED` - Published
+         *     * `ACKNOWLEDGED` - Acknowledged
+         *     * `APPEALED` - Appealed
+         * @enum {string}
+         */
+        StatusF84Enum: "DRAFT" | "CALCULATED" | "CALIBRATED" | "APPROVED" | "PUBLISHED" | "ACKNOWLEDGED" | "APPEALED";
         TokenRefresh: {
             readonly access: string;
             refresh: string;
@@ -203,18 +559,26 @@ export interface components {
             date_of_birth?: string | null;
             phone?: string | null;
             user_type?: components["schemas"]["UserTypeEnum"];
-            status?: components["schemas"]["StatusEnum"];
+            status?: components["schemas"]["UserProfileStatusEnum"];
             language?: string;
             timezone?: string;
             readonly is_staff: boolean;
             readonly is_superuser: boolean;
-            readonly roles: string;
+            readonly roles: string[];
             readonly avatar_url: string;
             /** Format: date-time */
             readonly date_joined: string;
             /** Format: date-time */
             readonly last_login: string | null;
         };
+        /**
+         * @description * `ACTIVE` - Active
+         *     * `INACTIVE` - Inactive
+         *     * `SUSPENDED` - Suspended
+         *     * `TERMINATED` - Terminated
+         * @enum {string}
+         */
+        UserProfileStatusEnum: "ACTIVE" | "INACTIVE" | "SUSPENDED" | "TERMINATED";
         UserSummary: {
             readonly id: number;
             username: string;
@@ -306,6 +670,246 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenRefresh"];
+                };
+            };
+        };
+    };
+    v1_calibration_adjust_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalibrationAdjustRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["CalibrationAdjustRequest"];
+                "multipart/form-data": components["schemas"]["CalibrationAdjustRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    v1_calibration_results_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    v1_evaluations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationDetail"];
+                };
+            };
+        };
+    };
+    v1_evaluations_answers_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EvaluationSaveAnswers"];
+                "application/x-www-form-urlencoded": components["schemas"]["EvaluationSaveAnswers"];
+                "multipart/form-data": components["schemas"]["EvaluationSaveAnswers"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationSaveAnswers"];
+                };
+            };
+        };
+    };
+    v1_evaluations_submit_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EvaluationSaveAnswers"];
+                "application/x-www-form-urlencoded": components["schemas"]["EvaluationSaveAnswers"];
+                "multipart/form-data": components["schemas"]["EvaluationSaveAnswers"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationDetail"];
+                };
+            };
+        };
+    };
+    v1_evaluations_my_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationAssignmentList"][];
+                };
+            };
+        };
+    };
+    v1_results_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationResultDetail"];
+                };
+            };
+        };
+    };
+    v1_results_acknowledge_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcknowledgeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcknowledgeRequest"];
+                "multipart/form-data": components["schemas"]["AcknowledgeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    v1_results_appeal_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppealCreate"];
+                "application/x-www-form-urlencoded": components["schemas"]["AppealCreate"];
+                "multipart/form-data": components["schemas"]["AppealCreate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    v1_results_my_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationResultList"][];
                 };
             };
         };

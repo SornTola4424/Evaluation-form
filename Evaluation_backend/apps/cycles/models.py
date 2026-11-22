@@ -77,10 +77,9 @@ class CourseEnrollment(models.Model):
 class EvaluationType(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     code = models.CharField(max_length=50, unique=True)
-    name = models.CharField(max_length=100)
+    name = models.CharField(max_length=150)
     description = models.CharField(max_length=500, null=True, blank=True)
     is_anonymous_default = models.BooleanField(default=False)
-    is_active = models.BooleanField(default=True)
 
     class Meta:
         managed = False
@@ -93,25 +92,28 @@ class EvaluationCycle(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     code = models.CharField(max_length=50, unique=True)
     name = models.CharField(max_length=200)
-    name_km = models.CharField(max_length=200, null=True, blank=True)
     description = models.TextField(null=True, blank=True)
     evaluation_type = models.ForeignKey(EvaluationType, on_delete=models.DO_NOTHING, db_column='evaluation_type_id', related_name='cycles')
-    academic_period = models.ForeignKey(AcademicPeriod, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='academic_period_id', related_name='cycles')
+    period = models.ForeignKey(AcademicPeriod, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='period_id', related_name='cycles')
     start_date = models.DateField()
     end_date = models.DateField()
-    due_date = models.DateField()
+    self_review_deadline = models.DateField(null=True, blank=True)
+    evaluator_deadline = models.DateField(null=True, blank=True)
+    calibration_deadline = models.DateField(null=True, blank=True)
+    result_release_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=CycleStatus.choices, default=CycleStatus.DRAFT)
     is_anonymous = models.BooleanField(default=False)
-
-    self_eval_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0.10)
-    manager_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0.50)
-    peer_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0.20)
-    subordinate_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0.20)
-    student_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
-
     created_by = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='created_by', related_name='created_cycles')
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
+
+    @property
+    def academic_period(self):
+        return self.period
+
+    @property
+    def due_date(self):
+        return self.evaluator_deadline or self.end_date
 
     class Meta:
         managed = False

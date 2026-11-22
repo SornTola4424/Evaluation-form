@@ -13,11 +13,11 @@ class UnitType(models.TextChoices):
 class OrgUnit(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     code = models.CharField(max_length=50, unique=True)
-    name = models.CharField(max_length=150)
-    name_km = models.CharField(max_length=150, null=True, blank=True)
-    unit_type = models.CharField(max_length=30, choices=UnitType.choices)
+    name = models.CharField(max_length=200)
+    name_km = models.CharField(max_length=200, null=True, blank=True)
+    unit_type = models.CharField(max_length=30, default='DEPARTMENT')
     parent = models.ForeignKey('self', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='parent_id', related_name='children')
-    manager = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='manager_id', related_name='managed_units')
+    manager = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='head_user_id', related_name='managed_units')
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
@@ -34,11 +34,10 @@ class OrgUnit(models.Model, OracleEmptyStringCleanMixin):
 class Position(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     code = models.CharField(max_length=50, unique=True)
-    title = models.CharField(max_length=150)
-    title_km = models.CharField(max_length=150, null=True, blank=True)
-    job_level = models.CharField(max_length=20, null=True, blank=True)
+    title = models.CharField(max_length=200)
+    title_km = models.CharField(max_length=200, null=True, blank=True)
+    job_level = models.IntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         managed = False
@@ -51,11 +50,11 @@ class UserOrgMembership(models.Model):
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='user_id', related_name='memberships')
     org_unit = models.ForeignKey(OrgUnit, on_delete=models.DO_NOTHING, db_column='org_unit_id', related_name='memberships')
-    position = models.ForeignKey(Position, on_delete=models.DO_NOTHING, db_column='position_id', related_name='memberships')
+    position = models.ForeignKey(Position, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='position_id', related_name='memberships')
+    manager = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='manager_id', related_name='managed_memberships')
     is_primary = models.BooleanField(default=True)
     start_date = models.DateField(default=timezone.now)
     end_date = models.DateField(null=True, blank=True)
-    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         managed = False

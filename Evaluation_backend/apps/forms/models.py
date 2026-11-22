@@ -75,17 +75,21 @@ class Competency(models.Model, OracleEmptyStringCleanMixin):
 class EvaluationForm(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     code = models.CharField(max_length=50)
-    title = models.CharField(max_length=200)
-    title_km = models.CharField(max_length=200, null=True, blank=True)
-    description = models.TextField(null=True, blank=True)
     version = models.IntegerField(default=1)
-    status = models.CharField(max_length=20, choices=FormStatus.choices, default=FormStatus.DRAFT)
-    total_weight = models.DecimalField(max_digits=5, decimal_places=2, default=100.0)
+    name = models.CharField(max_length=200)
+    description = models.TextField(null=True, blank=True)
     evaluation_type = models.ForeignKey('cycles.EvaluationType', on_delete=models.DO_NOTHING, db_column='evaluation_type_id', related_name='forms')
+    default_scale = models.ForeignKey(RatingScale, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='default_scale_id')
+    total_weight = models.DecimalField(max_digits=5, decimal_places=2, default=100.0)
+    status = models.CharField(max_length=20, choices=FormStatus.choices, default=FormStatus.DRAFT)
     created_by = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='created_by', related_name='created_forms')
+    published_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
-    deleted_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def title(self):
+        return self.name
 
     class Meta:
         managed = False
@@ -93,7 +97,7 @@ class EvaluationForm(models.Model, OracleEmptyStringCleanMixin):
         unique_together = (('code', 'version'),)
 
     def __str__(self):
-        return f"{self.title} v{self.version} ({self.status})"
+        return f"{self.name} v{self.version} ({self.status})"
 
 class FormSection(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
@@ -108,32 +112,55 @@ class FormSection(models.Model, OracleEmptyStringCleanMixin):
         managed = False
         db_table = 'form_sections'
 
+    def __str__(self):
+        return f"{self.title} (Order: {self.sort_order})"
+
 class FormQuestion(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     section = models.ForeignKey(FormSection, on_delete=models.DO_NOTHING, db_column='section_id', related_name='questions')
+    competency = models.ForeignKey(Competency, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='competency_id', related_name='questions')
     question_text = models.TextField()
     question_text_km = models.TextField(null=True, blank=True)
+    help_text = models.CharField(max_length=500, null=True, blank=True)
     question_type = models.CharField(max_length=30, choices=QuestionType.choices)
+    scale = models.ForeignKey(RatingScale, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='scale_id', related_name='questions')
+    weight = models.DecimalField(max_digits=6, decimal_places=2, default=1.0)
     is_required = models.BooleanField(default=True)
-    weight = models.DecimalField(max_digits=5, decimal_places=2, default=1.0)
+    is_scored = models.BooleanField(default=True)
+    requires_comment_below = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    visible_to = models.CharField(max_length=20, default='ALL')
     sort_order = models.IntegerField(default=1)
-    rating_scale = models.ForeignKey(RatingScale, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='rating_scale_id', related_name='questions')
-    competency = models.ForeignKey(Competency, on_delete=models.DO_NOTHING, null=True, blank=True, db_column='competency_id', related_name='questions')
-    allow_comments = models.BooleanField(default=False)
-    guidance_notes = models.TextField(null=True, blank=True)
+
+    @property
+    def rating_scale(self):
+        return self.scale
+
+    @property
+    def allow_comments(self):
+        return self.requires_comment_below is not None
 
     class Meta:
         managed = False
         db_table = 'form_questions'
 
+    def __str__(self):
+        return f"Q{self.id}: {self.question_text[:50]}"
+
 class QuestionOption(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     question = models.ForeignKey(FormQuestion, on_delete=models.DO_NOTHING, db_column='question_id', related_name='options')
-    option_text = models.CharField(max_length=255)
-    option_text_km = models.CharField(max_length=255, null=True, blank=True)
-    score_value = models.DecimalField(max_digits=5, decimal_places=2, default=0.0)
+    label = models.CharField(max_length=300)
+    label_km = models.CharField(max_length=300, null=True, blank=True)
+    score_value = models.DecimalField(max_digits=6, decimal_places=2, default=0.0)
     sort_order = models.IntegerField(default=1)
+
+    @property
+    def option_text(self):
+        return self.label
 
     class Meta:
         managed = False
         db_table = 'question_options'
+
+    def __str__(self):
+        return f"Opt {self.id}: {self.label}"

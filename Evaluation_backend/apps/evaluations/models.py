@@ -29,8 +29,11 @@ class EvaluationAssignment(models.Model):
     evaluatee = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='evaluatee_id', related_name='received_assignments')
     relationship_type = models.CharField(max_length=20, choices=RelationshipType.choices)
     course_offering = models.ForeignKey('cycles.CourseOffering', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='course_offering_id')
-    due_date = models.DateField()
     status = models.CharField(max_length=20, choices=AssignmentStatus.choices, default=AssignmentStatus.PENDING)
+    assigned_by = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='assigned_by', related_name='created_assignments')
+    assignment_source = models.CharField(max_length=20, default='AUTO')
+    due_date = models.DateField()
+    decline_reason = models.CharField(max_length=500, null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
 
@@ -58,15 +61,28 @@ class Evaluation(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     assignment = models.OneToOneField(EvaluationAssignment, on_delete=models.DO_NOTHING, db_column='assignment_id', related_name='evaluation')
     status = models.CharField(max_length=20, choices=EvaluationStatus.choices, default=EvaluationStatus.DRAFT)
+    overall_score = models.DecimalField(max_digits=7, decimal_places=3, null=True, blank=True)
+    overall_comment = models.TextField(null=True, blank=True)
+    strengths = models.TextField(null=True, blank=True)
+    improvements = models.TextField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
-    total_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    normalized_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    general_comment = models.TextField(null=True, blank=True)
-    strengths = models.TextField(null=True, blank=True)
-    areas_for_improvement = models.TextField(null=True, blank=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    ip_address = models.CharField(max_length=45, null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
+
+    @property
+    def total_score(self):
+        return self.overall_score
+
+    @property
+    def general_comment(self):
+        return self.overall_comment
+
+    @property
+    def areas_for_improvement(self):
+        return self.improvements
 
     class Meta:
         managed = False
@@ -79,10 +95,27 @@ class EvaluationAnswer(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     evaluation = models.ForeignKey(Evaluation, on_delete=models.DO_NOTHING, db_column='evaluation_id', related_name='answers')
     question = models.ForeignKey('forms.FormQuestion', on_delete=models.DO_NOTHING, db_column='question_id')
-    score_value = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    selected_option = models.ForeignKey('forms.QuestionOption', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='selected_option_id')
-    text_answer = models.TextField(null=True, blank=True)
+    rating_value = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    option = models.ForeignKey('forms.QuestionOption', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='option_id')
+    text_value = models.TextField(null=True, blank=True)
+    number_value = models.DecimalField(max_digits=15, decimal_places=4, null=True, blank=True)
+    bool_value = models.BooleanField(null=True, blank=True)
+    date_value = models.DateField(null=True, blank=True)
     comment_text = models.TextField(null=True, blank=True)
+    is_not_applicable = models.BooleanField(default=False)
+    answered_at = models.DateTimeField(default=timezone.now)
+
+    @property
+    def score_value(self):
+        return self.rating_value
+
+    @property
+    def selected_option(self):
+        return self.option
+
+    @property
+    def text_answer(self):
+        return self.text_value
 
     class Meta:
         managed = False

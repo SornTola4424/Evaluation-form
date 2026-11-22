@@ -96,15 +96,34 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
     def __str__(self):
         return f"{self.username} ({self.email})"
 
-    @property
-    def full_name(self):
+    def get_full_name(self):
         name = f"{self.first_name or ''} {self.last_name or ''}".strip()
         return name if name else self.username
 
+    def get_short_name(self):
+        return self.first_name if self.first_name else self.username
+
     @property
-    def full_name_km(self):
-        name = f"{self.last_name_km or ''} {self.first_name_km or ''}".strip()
-        return name if name else self.full_name
+    def full_name(self):
+        return self.get_full_name()
+
+    @property
+    def employee_id(self):
+        return self.employee_code
+
+    @property
+    def department(self):
+        m = self.memberships.select_related('org_unit').filter(is_primary=True).first()
+        if not m:
+            m = self.memberships.select_related('org_unit').first()
+        return m.org_unit.name if m and m.org_unit else "Engineering"
+
+    @property
+    def position_title(self):
+        m = self.memberships.select_related('position').filter(is_primary=True).first()
+        if not m:
+            m = self.memberships.select_related('position').first()
+        return m.position.title if m and m.position else "Software Engineer"
 
     def has_perm(self, perm, obj=None):
         if self.is_superuser:

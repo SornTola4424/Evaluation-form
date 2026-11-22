@@ -71,6 +71,257 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenRefresh'
           description: ''
+  /api/v1/calibration/adjust/:
+    post:
+      operationId: v1_calibration_adjust_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalibrationAdjustRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CalibrationAdjustRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CalibrationAdjustRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/calibration/results/:
+    get:
+      operationId: v1_calibration_results_retrieve
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/evaluations/{id}/:
+    get:
+      operationId: v1_evaluations_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationDetail'
+          description: ''
+  /api/v1/evaluations/{id}/answers/:
+    put:
+      operationId: v1_evaluations_answers_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluationSaveAnswers'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EvaluationSaveAnswers'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EvaluationSaveAnswers'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationSaveAnswers'
+          description: ''
+  /api/v1/evaluations/{id}/submit/:
+    post:
+      operationId: v1_evaluations_submit_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluationSaveAnswers'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EvaluationSaveAnswers'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EvaluationSaveAnswers'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationDetail'
+          description: ''
+  /api/v1/evaluations/my/:
+    get:
+      operationId: v1_evaluations_my_list
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvaluationAssignmentList'
+          description: ''
+  /api/v1/results/{id}/:
+    get:
+      operationId: v1_results_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResultDetail'
+          description: ''
+  /api/v1/results/{id}/acknowledge/:
+    post:
+      operationId: v1_results_acknowledge_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcknowledgeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AcknowledgeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AcknowledgeRequest'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/results/{id}/appeal/:
+    post:
+      operationId: v1_results_appeal_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppealCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AppealCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AppealCreate'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/results/my/:
+    get:
+      operationId: v1_results_my_list
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvaluationResultList'
+          description: ''
   /api/v1/users/:
     get:
       operationId: v1_users_list
@@ -193,9 +444,108 @@ paths:
           description: ''
 components:
   schemas:
+    AcknowledgeRequest:
+      type: object
+      properties:
+        comment:
+          type: string
+          nullable: true
+    AnswerBatchItem:
+      type: object
+      properties:
+        question_id:
+          type: integer
+        rating_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+        option_id:
+          type: integer
+          nullable: true
+        text_value:
+          type: string
+          nullable: true
+        comment_text:
+          type: string
+          nullable: true
+        is_not_applicable:
+          type: boolean
+          default: false
+      required:
+      - question_id
+    AppealCreate:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 10
+      required:
+      - reason
     BlankEnum:
       enum:
       - ''
+    CalibrationAdjustRequest:
+      type: object
+      properties:
+        session_id:
+          type: integer
+          default: 1
+        result_id:
+          type: integer
+        new_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        reason:
+          type: string
+          maxLength: 1000
+          minLength: 5
+      required:
+      - new_score
+      - reason
+      - result_id
+    CompetencyScoreItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        competency_id:
+          type: integer
+          readOnly: true
+        competency_code:
+          type: string
+          readOnly: true
+        competency_name:
+          type: string
+          readOnly: true
+        competency_name_km:
+          type: string
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        relationship_type:
+          type: string
+          maxLength: 20
+        avg_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,3})?$
+        response_count:
+          type: integer
+          maximum: 99999999999
+          minimum: -99999999999
+          format: int64
+      required:
+      - avg_score
+      - category
+      - competency_code
+      - competency_id
+      - competency_name
+      - competency_name_km
+      - id
     CustomTokenObtainPair:
       type: object
       description: Custom JWT serializer with account lockout protection and rich
@@ -210,6 +560,414 @@ components:
       required:
       - password
       - username
+    EvaluationAnswer:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        question_id:
+          type: integer
+          readOnly: true
+        rating_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+        option_id:
+          type: integer
+          nullable: true
+          readOnly: true
+        text_value:
+          type: string
+          nullable: true
+        number_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,4})?$
+          nullable: true
+        bool_value:
+          type: boolean
+          nullable: true
+        date_value:
+          type: string
+          format: date
+          nullable: true
+        comment_text:
+          type: string
+          nullable: true
+        is_not_applicable:
+          type: boolean
+        answered_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - option_id
+      - question_id
+    EvaluationAssignmentList:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        cycle_id:
+          type: integer
+          readOnly: true
+        cycle_name:
+          type: string
+          readOnly: true
+        cycle_code:
+          type: string
+          readOnly: true
+        evaluatee_id:
+          type: integer
+          readOnly: true
+        evaluatee_name:
+          type: string
+          readOnly: true
+        evaluatee_email:
+          type: string
+          readOnly: true
+        evaluatee_department:
+          type: string
+          readOnly: true
+        evaluator_id:
+          type: integer
+          readOnly: true
+        evaluator_name:
+          type: string
+          readOnly: true
+        relationship_type:
+          $ref: '#/components/schemas/RelationshipTypeEnum'
+        due_date:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/EvaluationAssignmentListStatusEnum'
+        evaluation_id:
+          type: string
+          readOnly: true
+        evaluation_status:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - cycle_code
+      - cycle_id
+      - cycle_name
+      - due_date
+      - evaluatee_department
+      - evaluatee_email
+      - evaluatee_id
+      - evaluatee_name
+      - evaluation_id
+      - evaluation_status
+      - evaluator_id
+      - evaluator_name
+      - id
+      - relationship_type
+    EvaluationAssignmentListStatusEnum:
+      enum:
+      - PENDING
+      - IN_PROGRESS
+      - SUBMITTED
+      - OVERDUE
+      - EXEMPTED
+      - CANCELLED
+      type: string
+      description: |-
+        * `PENDING` - Pending
+        * `IN_PROGRESS` - In Progress
+        * `SUBMITTED` - Submitted
+        * `OVERDUE` - Overdue
+        * `EXEMPTED` - Exempted
+        * `CANCELLED` - Cancelled
+    EvaluationDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        assignment_id:
+          type: integer
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/EvaluationDetailStatusEnum'
+        overall_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        overall_comment:
+          type: string
+          nullable: true
+        strengths:
+          type: string
+          nullable: true
+        improvements:
+          type: string
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        submitted_at:
+          type: string
+          format: date-time
+          nullable: true
+        locked_at:
+          type: string
+          format: date-time
+          nullable: true
+        assignment:
+          type: string
+          readOnly: true
+        form:
+          type: string
+          readOnly: true
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvaluationAnswer'
+          readOnly: true
+      required:
+      - answers
+      - assignment
+      - assignment_id
+      - form
+      - id
+    EvaluationDetailStatusEnum:
+      enum:
+      - DRAFT
+      - SUBMITTED
+      - ACKNOWLEDGED
+      type: string
+      description: |-
+        * `DRAFT` - Draft
+        * `SUBMITTED` - Submitted
+        * `ACKNOWLEDGED` - Acknowledged
+    EvaluationResultDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        cycle_id:
+          type: integer
+          readOnly: true
+        cycle_name:
+          type: string
+          readOnly: true
+        cycle_code:
+          type: string
+          readOnly: true
+        evaluatee_id:
+          type: integer
+          readOnly: true
+        evaluatee_name:
+          type: string
+          readOnly: true
+        evaluatee_email:
+          type: string
+          readOnly: true
+        evaluatee_department:
+          type: string
+          readOnly: true
+        self_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        manager_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        peer_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        subordinate_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        student_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        calculated_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        calibrated_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        final_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        final_grade:
+          type: string
+          nullable: true
+          maxLength: 10
+        rank_in_unit:
+          type: integer
+          maximum: 99999999999
+          minimum: -99999999999
+          format: int64
+          nullable: true
+        response_count:
+          type: integer
+          maximum: 99999999999
+          minimum: -99999999999
+          format: int64
+        status:
+          $ref: '#/components/schemas/StatusF84Enum'
+        summary_comment:
+          type: string
+          nullable: true
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+        rating_band:
+          type: string
+          readOnly: true
+        radar_data:
+          type: string
+          readOnly: true
+        competency_scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompetencyScoreItem'
+          readOnly: true
+        is_anonymous:
+          type: boolean
+          readOnly: true
+        is_masked:
+          type: string
+          readOnly: true
+        mask_reason:
+          type: string
+          readOnly: true
+        can_acknowledge:
+          type: string
+          readOnly: true
+        can_appeal:
+          type: string
+          readOnly: true
+        has_appealed:
+          type: string
+          readOnly: true
+      required:
+      - can_acknowledge
+      - can_appeal
+      - competency_scores
+      - cycle_code
+      - cycle_id
+      - cycle_name
+      - evaluatee_department
+      - evaluatee_email
+      - evaluatee_id
+      - evaluatee_name
+      - has_appealed
+      - id
+      - is_anonymous
+      - is_masked
+      - mask_reason
+      - radar_data
+      - rating_band
+    EvaluationResultList:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        cycle_id:
+          type: integer
+          readOnly: true
+        cycle_name:
+          type: string
+          readOnly: true
+        cycle_code:
+          type: string
+          readOnly: true
+        evaluatee_id:
+          type: integer
+          readOnly: true
+        evaluatee_name:
+          type: string
+          readOnly: true
+        calculated_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        calibrated_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        final_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,3})?$
+          nullable: true
+        final_grade:
+          type: string
+          nullable: true
+          maxLength: 10
+        color_hex:
+          type: string
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/StatusF84Enum'
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - color_hex
+      - cycle_code
+      - cycle_id
+      - cycle_name
+      - evaluatee_id
+      - evaluatee_name
+      - id
+    EvaluationSaveAnswers:
+      type: object
+      properties:
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnswerBatchItem'
+        overall_comment:
+          type: string
+          nullable: true
+        strengths:
+          type: string
+          nullable: true
+        improvements:
+          type: string
+          nullable: true
     GenderEnum:
       enum:
       - MALE
@@ -301,7 +1059,7 @@ components:
         user_type:
           $ref: '#/components/schemas/UserTypeEnum'
         status:
-          $ref: '#/components/schemas/StatusEnum'
+          $ref: '#/components/schemas/UserProfileStatusEnum'
         language:
           type: string
           maxLength: 5
@@ -315,7 +1073,9 @@ components:
           type: boolean
           readOnly: true
         roles:
-          type: string
+          type: array
+          items:
+            type: string
           readOnly: true
         avatar_url:
           type: string
@@ -329,18 +1089,40 @@ components:
           format: date-time
           readOnly: true
           nullable: true
-    StatusEnum:
+    RelationshipTypeEnum:
       enum:
-      - ACTIVE
-      - INACTIVE
-      - SUSPENDED
-      - TERMINATED
+      - SELF
+      - MANAGER
+      - PEER
+      - SUBORDINATE
+      - STUDENT
+      - EXTERNAL
       type: string
       description: |-
-        * `ACTIVE` - Active
-        * `INACTIVE` - Inactive
-        * `SUSPENDED` - Suspended
-        * `TERMINATED` - Terminated
+        * `SELF` - Self
+        * `MANAGER` - Manager
+        * `PEER` - Peer
+        * `SUBORDINATE` - Subordinate
+        * `STUDENT` - Student
+        * `EXTERNAL` - External
+    StatusF84Enum:
+      enum:
+      - DRAFT
+      - CALCULATED
+      - CALIBRATED
+      - APPROVED
+      - PUBLISHED
+      - ACKNOWLEDGED
+      - APPEALED
+      type: string
+      description: |-
+        * `DRAFT` - Draft
+        * `CALCULATED` - Calculated
+        * `CALIBRATED` - Calibrated
+        * `APPROVED` - Approved
+        * `PUBLISHED` - Published
+        * `ACKNOWLEDGED` - Acknowledged
+        * `APPEALED` - Appealed
     TokenRefresh:
       type: object
       properties:
@@ -407,7 +1189,7 @@ components:
         user_type:
           $ref: '#/components/schemas/UserTypeEnum'
         status:
-          $ref: '#/components/schemas/StatusEnum'
+          $ref: '#/components/schemas/UserProfileStatusEnum'
         language:
           type: string
           maxLength: 5
@@ -421,7 +1203,9 @@ components:
           type: boolean
           readOnly: true
         roles:
-          type: string
+          type: array
+          items:
+            type: string
           readOnly: true
         avatar_url:
           type: string
@@ -447,6 +1231,18 @@ components:
       - last_login
       - roles
       - username
+    UserProfileStatusEnum:
+      enum:
+      - ACTIVE
+      - INACTIVE
+      - SUSPENDED
+      - TERMINATED
+      type: string
+      description: |-
+        * `ACTIVE` - Active
+        * `INACTIVE` - Inactive
+        * `SUSPENDED` - Suspended
+        * `TERMINATED` - Terminated
     UserSummary:
       type: object
       properties:

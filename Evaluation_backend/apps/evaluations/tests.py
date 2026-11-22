@@ -1,9 +1,11 @@
-from django.test import SimpleTestCase
+from django.test import TestCase
+from rest_framework.test import APIClient
+from rest_framework import status
+from apps.accounts.models import User
+from apps.evaluations.models import Evaluation, EvaluationAssignment
 from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
 
-class OraclePLSQLWrapperTestCase(SimpleTestCase):
-    databases = {'default'}
-
+class OraclePLSQLWrapperTestCase(TestCase):
     def test_get_grade(self):
         grade_a = OracleEvaluationProcs.get_grade(None, 4.75)
         grade_c = OracleEvaluationProcs.get_grade(None, 3.0)
@@ -15,3 +17,33 @@ class OraclePLSQLWrapperTestCase(SimpleTestCase):
     def test_rel_weight(self):
         weight = OracleEvaluationProcs.rel_weight(None, 'MANAGER')
         self.assertIsInstance(weight, float)
+
+
+class EvaluationAPITestCase(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.filter(username="admin").first()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_my_evaluations_list(self):
+        response = self.client.get('/api/v1/evaluations/my/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(response.data, list)
+
+    def test_evaluation_detail_and_autosave(self):
+        evaluation = Evaluation.objects.first()
+        if evaluation:
+            # Test detail
+            detail_res = self.client.get(f'/api/v1/evaluations/{evaluation.id}/')
+            self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
+            self.assertIn('form', detail_res.data)
+            self.assertIn('assignment', detail_res.data)
+
+            # Test save answers
+            payload = {
+                "overall_comment": "Testing autosave functionality",
+                "answers": []
+            }
+            save_res = self.client.put(f'/api/v1/evaluations/{evaluation.id}/answers/', payload, format='json')
+            self.assertEqual(save_res.status_code, status.HTTP_200_OK)
+            self.assertTrue(save_res.data['success'])

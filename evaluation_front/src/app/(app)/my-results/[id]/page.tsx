@@ -1,0 +1,620 @@
+"use client";
+
+import React, { useState } from "react";
+import { useParams } from "next/navigation";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  Award,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Printer,
+  ShieldAlert,
+  AlertCircle,
+  FileQuestion,
+  UserCheck,
+  TrendingUp,
+  User,
+  Info,
+  Loader2
+} from "lucide-react";
+import Link from "next/link";
+import {
+  ResponsiveContainer,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  Tooltip
+} from "recharts";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter
+} from "@/components/ui/dialog";
+
+interface RadarItem {
+  subject: string;
+  subject_km?: string;
+  category: string;
+  score: number;
+  fullMark: number;
+}
+
+interface CompetencyScoreItem {
+  id: number;
+  competency_id: number;
+  competency_code: string;
+  competency_name: string;
+  competency_name_km?: string;
+  category: string;
+  relationship_type: string;
+  avg_score: number;
+  response_count: number;
+}
+
+interface ResultDetail {
+  id: number;
+  cycle_id: number;
+  cycle_name: string;
+  cycle_code: string;
+  evaluatee_id: number;
+  evaluatee_name: string;
+  evaluatee_email: string;
+  evaluatee_department?: string;
+  self_score: number | null;
+  manager_score: number | null;
+  peer_score: number | null;
+  subordinate_score: number | null;
+  student_score: number | null;
+  calculated_score: number | null;
+  calibrated_score: number | null;
+  final_score: number | null;
+  final_grade: string | null;
+  rank_in_unit: number | null;
+  response_count: number;
+  status: string;
+  summary_comment: string | null;
+  published_at: string | null;
+  acknowledged_at: string | null;
+  rating_band: {
+    grade_code: string;
+    label: string;
+    min_score: number;
+    max_score: number;
+    color_hex: string;
+  };
+  radar_data: RadarItem[];
+  competency_scores: CompetencyScoreItem[];
+  is_anonymous: boolean;
+  is_masked: boolean;
+  mask_reason: string | null;
+  can_acknowledge: boolean;
+  can_appeal: boolean;
+  has_appealed: boolean;
+}
+
+export default function ResultDetailPage() {
+  const { id } = useParams() as { id: string };
+  const queryClient = useQueryClient();
+
+  const [ackDialogOpen, setAckDialogOpen] = useState(false);
+  const [ackComment, setAckComment] = useState("");
+  const [appealDialogOpen, setAppealDialogOpen] = useState(false);
+  const [appealReason, setAppealReason] = useState("");
+
+  const { data: result, isLoading, error } = useQuery<ResultDetail>({
+    queryKey: ["result-detail", id],
+    queryFn: async () => {
+      const res = await fetch(`/api/proxy/results/${id}/`);
+      if (!res.ok) {
+        throw new Error("Failed to load evaluation result");
+      }
+      return res.json();
+    },
+  });
+
+  // Acknowledge Mutation
+  const ackMutation = useMutation({
+    mutationFn: async (comment: string) => {
+      const res = await fetch(`/api/proxy/results/${id}/acknowledge/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Failed to acknowledge result");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["result-detail", id] });
+      queryClient.invalidateQueries({ queryKey: ["my-results"] });
+      toast.success("Result acknowledged successfully! / បានទទួលស្គាល់លទ្ធផលដោយជោគជ័យ!");
+      setAckDialogOpen(false);
+    },
+    onError: (err: Error) => {
+      toast.error(err.message);
+    },
+  });
+
+  // Appeal Mutation
+  const appealMutation = useMutation({
+    mutationFn: async (reason: string) => {
+      const res = await fetch(`/api/proxy/results/${id}/appeal/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Failed to submit appeal");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["result-detail", id] });
+      queryClient.invalidateQueries({ queryKey: ["my-results"] });
+      toast.success("Appeal submitted and placed under review! / ពាក្យបណ្តឹងតវ៉ាត្រូវបានដាក់ស្នើ!");
+      setAppealDialogOpen(false);
+    },
+    onError: (err: Error) => {
+      toast.error(err.message);
+    },
+  });
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  if (isLoading) {
+    return (
+      <div className="max-w-5xl mx-auto space-y-6 py-6">
+        <Skeleton className="h-28 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <Skeleton className="h-64 rounded-2xl" />
+          <Skeleton className="h-64 md:col-span-2 rounded-2xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !result) {
+    return (
+      <div className="max-w-2xl mx-auto py-12 text-center space-y-4">
+        <AlertCircle className="mx-auto h-12 w-12 text-rose-500" />
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Unable to load result</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{(error as Error)?.message || "Result not found."}</p>
+        <Link href="/my-results" className="inline-flex items-center gap-2 text-sm text-blue-600 font-semibold hover:underline">
+          <ArrowLeft className="h-4 w-4" /> Back to My Results
+        </Link>
+      </div>
+    );
+  }
+
+  const band = result.rating_band;
+  const gradeColor = band?.color_hex || "#16a34a";
+  const finalScoreNum = result.final_score !== null ? Number(result.final_score).toFixed(2) : "N/A";
+  const isAck = result.acknowledged_at !== null;
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-8 pb-20 print:p-0 print:space-y-4">
+      {/* Top Navigation & Action Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
+        <Link
+          href="/my-results"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Results
+        </Link>
+
+        <div className="flex items-center gap-3">
+          {/* Print / Download PDF */}
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Download PDF / Print
+          </button>
+
+          {/* Appeal Button */}
+          {result.can_appeal && !result.has_appealed && (
+            <button
+              type="button"
+              onClick={() => setAppealDialogOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition-colors shadow-sm"
+            >
+              <FileQuestion className="h-3.5 w-3.5" />
+              Appeal Result / ប្តឹងតវ៉ា
+            </button>
+          )}
+
+          {/* Acknowledge Button */}
+          {result.can_acknowledge && (
+            <button
+              type="button"
+              onClick={() => setAckDialogOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-colors shadow-sm"
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              Acknowledge Result / ទទួលស្គាល់លទ្ធផល
+            </button>
+          )}
+
+          {isAck && (
+            <Badge variant="success" className="px-3 py-1 text-xs">
+              <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+              Acknowledged on {new Date(result.acknowledged_at!).toLocaleDateString()}
+            </Badge>
+          )}
+
+          {result.has_appealed && (
+            <Badge variant="warning" className="px-3 py-1 text-xs">
+              <Info className="h-3.5 w-3.5 mr-1" />
+              Appeal Under Review
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      {/* HERO SCORE BANNER */}
+      <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 shadow-sm relative overflow-hidden">
+        {/* Subtle accent glow */}
+        <div
+          className="absolute -right-16 -top-16 w-64 h-64 rounded-full blur-3xl opacity-20 pointer-events-none"
+          style={{ backgroundColor: gradeColor }}
+        />
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400">
+                {result.cycle_code}
+              </span>
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+              <Badge variant="outline">{result.status}</Badge>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+              {result.cycle_name}
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2">
+              <User className="h-4 w-4 text-slate-400" />
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{result.evaluatee_name}</span>
+              <span>({result.evaluatee_department || "Department Staff"})</span>
+              <span>•</span>
+              <Calendar className="h-4 w-4 text-slate-400" />
+              <span>Published: {result.published_at ? new Date(result.published_at).toLocaleDateString() : "Pending"}</span>
+            </p>
+          </div>
+
+          {/* Primary Score & Grade Card */}
+          <div className="flex items-center gap-6 p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shrink-0">
+            <div>
+              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
+                Final Score / ពិន្ទុចុងក្រោយ
+              </span>
+              <div className="flex items-baseline gap-1.5 mt-1">
+                <span className="text-4xl font-black text-slate-900 dark:text-slate-100">
+                  {finalScoreNum}
+                </span>
+                <span className="text-sm font-semibold text-slate-400">/ 5.00</span>
+              </div>
+              {result.rank_in_unit && (
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block mt-1">
+                  Rank in Unit: #{result.rank_in_unit}
+                </span>
+              )}
+            </div>
+
+            <div className="text-center pl-6 border-l border-slate-200 dark:border-slate-700">
+              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                Rating Band
+              </span>
+              <span
+                className="inline-flex items-center justify-center h-14 w-14 rounded-2xl text-white font-black text-2xl shadow-md"
+                style={{ backgroundColor: gradeColor }}
+              >
+                {band?.grade_code || result.final_grade || "N/A"}
+              </span>
+              <span className="text-xs font-bold block mt-1.5 text-slate-700 dark:text-slate-300">
+                {band?.label || "Standard"}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ANONYMITY THRESHOLD WARNING BANNER */}
+      {result.is_masked && (
+        <div className="rounded-2xl p-5 bg-amber-50 border border-amber-200 dark:bg-amber-950/40 dark:border-amber-900 flex items-start gap-3.5 text-amber-900 dark:text-amber-200">
+          <ShieldAlert className="h-6 w-6 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <h4 className="font-bold text-sm">
+              Anonymity Protection Active / ការការពារអនាមិកភាព
+            </h4>
+            <p className="text-xs mt-1 leading-relaxed opacity-90">
+              {result.mask_reason || "Not enough data to display peer/manager breakdown (requires at least 3 responses). Individual evaluator scores are masked to protect participant confidentiality."}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* SCORE BREAKDOWN & RADAR GRID */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Radar Chart (Recharts) */}
+        <div className="lg:col-span-7 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <TrendingUp className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+              Competency Radar Analysis / ក្រាហ្វិកវិភាគសមត្ថភាព
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Visualizes performance benchmarks across key organizational competencies.
+            </p>
+          </div>
+
+          <div className="w-full h-80 my-4 flex items-center justify-center">
+            {result.radar_data && result.radar_data.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart data={result.radar_data}>
+                  <PolarGrid stroke="#94a3b8" strokeDasharray="3 3" opacity={0.3} />
+                  <PolarAngleAxis
+                    dataKey="subject"
+                    tick={{ fill: "#64748b", fontSize: 12, fontWeight: 600 }}
+                  />
+                  <PolarRadiusAxis
+                    angle={30}
+                    domain={[0, 5]}
+                    tick={{ fill: "#94a3b8", fontSize: 10 }}
+                  />
+                  <Radar
+                    name="Competency Score"
+                    dataKey="score"
+                    stroke={gradeColor}
+                    fill={gradeColor}
+                    fillOpacity={0.4}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const data = payload[0].payload as RadarItem;
+                        return (
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-3 shadow-lg text-xs backdrop-blur-sm">
+                            <p className="font-bold text-slate-900 dark:text-slate-100">
+                              {data.subject}
+                            </p>
+                            {data.subject_km && (
+                              <p className="text-slate-500 font-medium">
+                                {data.subject_km}
+                              </p>
+                            )}
+                            <p className="mt-1 font-semibold text-blue-600 dark:text-blue-400">
+                              Score: {data.score.toFixed(2)} / 5.00
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="text-center text-slate-400 text-sm">
+                No competency scores recorded for this evaluation.
+              </div>
+            )}
+          </div>
+
+          {/* Competency tags */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
+            {(result.radar_data || []).map((c) => (
+              <div key={c.subject} className="flex justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40">
+                <span className="font-medium text-slate-600 dark:text-slate-400 truncate max-w-[100px]">
+                  {c.subject}
+                </span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {c.score.toFixed(1)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Score Breakdown Cards */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-4">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Evaluator Breakdown / ប្រភពពិន្ទុ
+            </h3>
+
+            <div className="space-y-3">
+              {/* Self */}
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                <div>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
+                    Self Assessment
+                  </span>
+                  <span className="text-xs text-slate-400">ការវាយតម្លៃខ្លួនឯង</span>
+                </div>
+                <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
+                  {result.self_score !== null ? Number(result.self_score).toFixed(2) : "—"}
+                </span>
+              </div>
+
+              {/* Manager */}
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                <div>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
+                    Manager Review
+                  </span>
+                  <span className="text-xs text-slate-400">អ្នកគ្រប់គ្រងផ្ទាល់</span>
+                </div>
+                <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
+                  {result.manager_score !== null ? Number(result.manager_score).toFixed(2) : "—"}
+                </span>
+              </div>
+
+              {/* Peer */}
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                <div>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
+                    Peer Feedback (360)
+                  </span>
+                  <span className="text-xs text-slate-400">មិត្តរួមការងារ</span>
+                </div>
+                <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
+                  {result.is_masked ? (
+                    <span className="text-xs font-semibold text-slate-400 italic">Masked (N &lt; 3)</span>
+                  ) : result.peer_score !== null ? (
+                    Number(result.peer_score).toFixed(2)
+                  ) : (
+                    "—"
+                  )}
+                </span>
+              </div>
+
+              {/* Subordinate */}
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                <div>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
+                    Subordinate Feedback
+                  </span>
+                  <span className="text-xs text-slate-400">បុគ្គលិកក្រោមឱវាទ</span>
+                </div>
+                <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
+                  {result.is_masked ? (
+                    <span className="text-xs font-semibold text-slate-400 italic">Masked (N &lt; 3)</span>
+                  ) : result.subordinate_score !== null ? (
+                    Number(result.subordinate_score).toFixed(2)
+                  ) : (
+                    "—"
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {/* Calibration comparison */}
+            {result.calibrated_score && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs flex justify-between text-slate-600 dark:text-slate-400">
+                <span>Calculated: {result.calculated_score}</span>
+                <span className="font-bold text-blue-600 dark:text-blue-400">
+                  Calibrated: {result.calibrated_score}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Qualitative Summary Comment */}
+          {result.summary_comment && (
+            <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-2">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Summary Observations & Notes
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
+                {result.summary_comment}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ACKNOWLEDGE MODAL DIALOG */}
+      <Dialog open={ackDialogOpen} onOpenChange={setAckDialogOpen}>
+        <DialogHeader>
+          <DialogTitle>Acknowledge Evaluation Result / ទទួលស្គាល់លទ្ធផល</DialogTitle>
+          <DialogDescription>
+            By acknowledging this evaluation, you confirm that you have reviewed your finalized scores and competencies. You may include an optional closing comment.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 my-2">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Optional Acknowledgment Comment:
+          </label>
+          <textarea
+            rows={3}
+            value={ackComment}
+            onChange={(e) => setAckComment(e.target.value)}
+            placeholder="Type any comments or agreed development goals..."
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <DialogFooter>
+          <button
+            type="button"
+            onClick={() => setAckDialogOpen(false)}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={ackMutation.isPending}
+            onClick={() => ackMutation.mutate(ackComment)}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700"
+          >
+            {ackMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserCheck className="h-3.5 w-3.5" />}
+            Confirm Acknowledgment
+          </button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* APPEAL MODAL DIALOG */}
+      <Dialog open={appealDialogOpen} onOpenChange={setAppealDialogOpen}>
+        <DialogHeader>
+          <DialogTitle>File Evaluation Appeal / ប្តឹងតវ៉ាលទ្ធផលការវាយតម្លៃ</DialogTitle>
+          <DialogDescription>
+            If you believe your evaluation contains objective errors or procedural irregularities, please provide a comprehensive explanation below. Appeals are reviewed by HR Administration.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 my-2">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Mandatory Appeal Reason (at least 10 characters): *
+          </label>
+          <textarea
+            rows={4}
+            value={appealReason}
+            onChange={(e) => setAppealReason(e.target.value)}
+            placeholder="Explain specifically why you are appealing this evaluation..."
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <span className="text-[11px] text-slate-400">
+            Characters entered: {appealReason.length} (minimum 10 required)
+          </span>
+        </div>
+
+        <DialogFooter>
+          <button
+            type="button"
+            onClick={() => setAppealDialogOpen(false)}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={appealReason.trim().length < 10 || appealMutation.isPending}
+            onClick={() => appealMutation.mutate(appealReason)}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {appealMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileQuestion className="h-3.5 w-3.5" />}
+            Submit Official Appeal
+          </button>
+        </DialogFooter>
+      </Dialog>
+    </div>
+  );
+}

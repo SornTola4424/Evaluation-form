@@ -63,3 +63,29 @@ This log documents architectural, infrastructural, and design decisions made for
 - **App Shell & Avatar:**
   - Built responsive `(app)/layout.tsx` featuring `Sidebar` with role-based navigation and `Topbar` with notification alerts and language switchers.
   - `<UserAvatar>` component built with binary BLOB loading from `/api/v1/users/{id}/avatar` and fallback to user initials.
+
+---
+
+## 7. Core Evaluation Features & UI Polish (Phase 7)
+- **Domain Schema Alignment:**
+  - Inspected exact Oracle Database table definitions using direct connection and aligned models across `apps/forms`, `apps/cycles`, `apps/evaluations`, and `apps/results`.
+  - Resolved exact column names (`overall_score`, `overall_comment`, `strengths`, `improvements` on `EVALUATIONS`; `rating_value`, `option_id`, `is_not_applicable` on `EVALUATION_ANSWERS`; `head_user_id` on `ORG_UNITS`; `assignment_source` matching Oracle CHECK constraint `('AUTO','MANUAL','NOMINATED')`).
+- **Evaluation Runner (`/my-evaluations/[id]`):**
+  - Built responsive runner UI with sticky progress header tracking answered required questions and overall completion percentage.
+  - Implemented 10-second automatic background draft autosave hook saving to `PUT /api/v1/evaluations/{id}/answers/` with visual "Saved" / "Saving..." / "Unsaved" state indicator.
+  - Designed interactive button-array rating cards with bilingual Khmer and English anchor labels (1: Unsatisfactory / មិនពេញចិត្ត through 5: Outstanding / ល្អប្រសើរខ្លាំង).
+  - Integrated N/A checkbox for questions, disabling rating options and flagging `is_not_applicable = 1`.
+  - Submit workflow calls `SORNTOLA.PKG_EVALUATION.submit_evaluation(p_evaluation_id)` inside atomic transaction, validating all required questions and calculating raw/weighted section scores.
+- **Results Dashboard & Competency Radar (`/my-results/[id]`):**
+  - Prominent final score display linked directly to `RATING_BANDS` color codes (`A = #16a34a`, `B = #2563eb`, `C = #eab308`, `D = #f97316`, `E = #ef4444`).
+  - Implemented multi-axial Recharts Radar Chart displaying competency ratings (COMM, TEAM, LEAD, TECH, PROB) with custom bilingual tooltip.
+  - Anonymity threshold enforcement: if cycle is anonymous and responses are below threshold (default 3), relationship score breakdowns are masked and an alert banner is presented.
+  - Interactive Acknowledge dialog and Appeal dialog with mandatory reason validation.
+  - Print/PDF export support via `window.print()` with dedicated print CSS media styles.
+- **Calibration Board (`/admin/calibration`):**
+  - Filterable data table of cycle evaluatees with calculated vs calibrated scores and grade badges.
+  - Interactive score adjuster with live score slider and mandatory reason validation (minimum 5 characters) calling `SORNTOLA.PKG_EVALUATION.apply_calibration(session_id, result_id, new_score, reason, user_id)`.
+- **UI/UX Polish:**
+  - Integrated `Inter` and `Noto_Sans_Khmer` fonts for typography.
+  - Integrated `sonner` toast alerts with richColors and top-right positioning.
+  - Dark mode fully supported via `next-themes` and CSS variables.

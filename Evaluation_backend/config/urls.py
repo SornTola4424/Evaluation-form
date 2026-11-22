@@ -64,4 +64,6 @@ urlpatterns = [
 
     # API v1 Endpoints
     path('api/v1/', include('apps.accounts.urls')),
+    path('api/v1/', include('apps.evaluations.urls')),
+    path('api/v1/', include('apps.results.urls')),
 ]
