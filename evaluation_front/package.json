@@ -22,6 +22,7 @@
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
@@ -29,6 +30,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "openapi-typescript": "^7.13.0",
+    "postcss": "^8.5.33",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }
