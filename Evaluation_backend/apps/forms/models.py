@@ -12,7 +12,10 @@ class QuestionType(models.TextChoices):
     SINGLE_CHOICE = 'SINGLE_CHOICE', 'Single Choice'
     MULTI_CHOICE = 'MULTI_CHOICE', 'Multiple Choice'
     TEXT = 'TEXT', 'Open Text'
-    BOOLEAN = 'BOOLEAN', 'Yes / No'
+    LONG_TEXT = 'LONG_TEXT', 'Long Text'
+    NUMBER = 'NUMBER', 'Numeric Value'
+    YES_NO = 'YES_NO', 'Yes / No'
+    DATE = 'DATE', 'Date'
 
 class RatingScale(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)

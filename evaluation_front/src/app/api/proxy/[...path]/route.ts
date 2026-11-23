@@ -7,9 +7,11 @@ async function handleProxy(
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path } = await params;
-  const targetPath = path.join("/");
+  const rawPath = path.join("/").replace(/^\/+|\/+$/g, "");
+  // If the path already has a leading 'v1/', strip it since BACKEND_URL includes /api/v1
+  const cleanPath = rawPath.startsWith("v1/") ? rawPath.slice(3) : (rawPath === "v1" ? "" : rawPath);
   const searchParams = request.nextUrl.searchParams.toString();
-  const targetUrl = `${BACKEND_URL}/${targetPath}/${searchParams ? `?${searchParams}` : ""}`;
+  const targetUrl = `${BACKEND_URL}/${cleanPath}/${searchParams ? `?${searchParams}` : ""}`;
 
   let accessToken = request.cookies.get("access_token")?.value;
   const refreshToken = request.cookies.get("refresh_token")?.value;

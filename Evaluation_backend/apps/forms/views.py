@@ -22,8 +22,16 @@ from .serializers import (
     EvaluationFormDetailSerializer,
     CreateEvaluationFormSerializer,
     CreateSectionSerializer,
-    CreateQuestionSerializer
+    CreateQuestionSerializer,
+    FormQuestionSerializer
 )
+
+def is_admin(user):
+    if user.is_staff or user.is_superuser:
+        return True
+    if hasattr(user, 'has_any_role') and user.has_any_role(['SUPER_ADMIN', 'HR_ADMIN']):
+        return True
+    return False
 
 class EvaluationFormListCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -46,13 +54,24 @@ class EvaluationFormListCreateView(APIView):
 
     @extend_schema(request=CreateEvaluationFormSerializer, responses={201: EvaluationFormDetailSerializer})
     def post(self, request):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_admin(request.user):
             raise PermissionDenied("Only administrators can create evaluation forms")
 
         serializer = CreateEvaluationFormSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         form = serializer.save(created_by=request.user)
-        return Response(EvaluationFormDetailSerializer(form).data, status=status.HTTP_201_CREATED)
+
+        # Re-fetch with prefetches for detailed response
+        detailed_form = EvaluationForm.objects.select_related(
+            'evaluation_type',
+            'default_scale'
+        ).prefetch_related(
+            'sections__questions__options',
+            'sections__questions__scale__levels',
+            'sections__questions__competency'
+        ).get(pk=form.id)
+
+        return Response(EvaluationFormDetailSerializer(detailed_form).data, status=status.HTTP_201_CREATED)
 
 class EvaluationFormDetailView(APIView):
     permission_classes = [IsAuthenticated]
@@ -74,11 +93,44 @@ class EvaluationFormDetailView(APIView):
         serializer = EvaluationFormDetailSerializer(form)
         return Response(serializer.data)
 
+    def put(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can edit evaluation forms")
+        try:
+            form = EvaluationForm.objects.get(pk=pk)
+        except EvaluationForm.DoesNotExist:
+            raise NotFound("Evaluation form not found")
+
+        serializer = CreateEvaluationFormSerializer(form, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        detailed_form = EvaluationForm.objects.select_related(
+            'evaluation_type',
+            'default_scale'
+        ).prefetch_related(
+            'sections__questions__options',
+            'sections__questions__scale__levels',
+            'sections__questions__competency'
+        ).get(pk=form.id)
+        return Response(EvaluationFormDetailSerializer(detailed_form).data)
+
+    def delete(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can delete evaluation forms")
+        try:
+            form = EvaluationForm.objects.get(pk=pk)
+        except EvaluationForm.DoesNotExist:
+            raise NotFound("Evaluation form not found")
+
+        form.delete()
+        return Response({"success": True, "message": "Evaluation form deleted successfully"})
+
 class FormAddSectionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_admin(request.user):
             raise PermissionDenied("Only administrators can modify form sections")
 
         try:
@@ -94,6 +146,49 @@ class FormAddSectionView(APIView):
             "section_id": section.id,
             "title": section.title
         }, status=status.HTTP_201_CREATED)
+
+class FormSectionDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can delete form sections")
+        try:
+            section = FormSection.objects.get(pk=pk)
+        except FormSection.DoesNotExist:
+            raise NotFound("Section not found")
+        section.delete()
+        return Response({"success": True, "message": "Section deleted successfully"})
+
+class FormAddQuestionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can modify form questions")
+
+        try:
+            section = FormSection.objects.get(pk=pk)
+        except FormSection.DoesNotExist:
+            raise NotFound("Section not found")
+
+        serializer = CreateQuestionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        question = serializer.save(section=section)
+        return Response(FormQuestionSerializer(question).data, status=status.HTTP_201_CREATED)
+
+class FormQuestionDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can delete questions")
+        try:
+            question = FormQuestion.objects.get(pk=pk)
+        except FormQuestion.DoesNotExist:
+            raise NotFound("Question not found")
+        question.delete()
+        return Response({"success": True, "message": "Question deleted successfully"})
 
 class CompetencyListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
