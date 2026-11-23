@@ -163,8 +163,10 @@ class AcademicPeriodListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     queryset = AcademicPeriod.objects.filter(is_active=True).order_by('-start_date')
     serializer_class = AcademicPeriodSerializer
+    pagination_class = None
 
 class EvaluationTypeListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     queryset = EvaluationType.objects.all().order_by('name')
     serializer_class = EvaluationTypeSerializer
+    pagination_class = None

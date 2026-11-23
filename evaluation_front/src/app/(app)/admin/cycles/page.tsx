@@ -82,7 +82,7 @@ export default function CyclesScopePage() {
       const res = await fetch("/api/proxy/v1/cycles/");
       if (res.ok) {
         const data = await res.json();
-        setCycles(data);
+        setCycles(Array.isArray(data) ? data : (Array.isArray(data?.results) ? data.results : []));
       }
     } catch {
       toast.error("Failed to load evaluation cycles");
@@ -97,8 +97,14 @@ export default function CyclesScopePage() {
         fetch("/api/proxy/v1/academic-periods/"),
         fetch("/api/proxy/v1/evaluation-types/")
       ]);
-      if (pRes.ok) setPeriods(await pRes.json());
-      if (tRes.ok) setTypes(await tRes.json());
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        setPeriods(Array.isArray(pData) ? pData : (Array.isArray(pData?.results) ? pData.results : []));
+      }
+      if (tRes.ok) {
+        const tData = await tRes.json();
+        setTypes(Array.isArray(tData) ? tData : (Array.isArray(tData?.results) ? tData.results : []));
+      }
     } catch {
       // ignore
     }

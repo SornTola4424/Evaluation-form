@@ -194,8 +194,10 @@ class CompetencyListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     queryset = Competency.objects.filter(is_active=True).order_by('category', 'name')
     serializer_class = CompetencySerializer
+    pagination_class = None
 
 class RatingScaleListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     queryset = RatingScale.objects.prefetch_related('levels').order_by('id')
     serializer_class = RatingScaleSerializer
+    pagination_class = None

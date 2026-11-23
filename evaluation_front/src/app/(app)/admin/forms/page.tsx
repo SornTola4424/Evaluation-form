@@ -155,24 +155,31 @@ export default function FormsBuilderPage() {
 
       if (fRes.ok) {
         const formData = await fRes.json();
-        setForms(formData);
-        if (formData.length > 0 && !selectedFormDetail) {
-          handleInspectForm(formData[0].id);
+        const arr = Array.isArray(formData) ? formData : (Array.isArray(formData?.results) ? formData.results : []);
+        setForms(arr);
+        if (arr.length > 0 && !selectedFormDetail) {
+          handleInspectForm(arr[0].id);
         }
       }
       if (tRes.ok) {
         const typeData = await tRes.json();
-        setEvaluationTypes(typeData);
-        if (typeData.length > 0 && !formTypeId) {
-          setFormTypeId(typeData[0].id);
+        const arr = Array.isArray(typeData) ? typeData : (Array.isArray(typeData?.results) ? typeData.results : []);
+        setEvaluationTypes(arr);
+        if (arr.length > 0 && !formTypeId) {
+          setFormTypeId(arr[0].id);
         }
       }
-      if (cRes.ok) setCompetencies(await cRes.json());
+      if (cRes.ok) {
+        const compData = await cRes.json();
+        const arr = Array.isArray(compData) ? compData : (Array.isArray(compData?.results) ? compData.results : []);
+        setCompetencies(arr);
+      }
       if (sRes.ok) {
         const scaleData = await sRes.json();
-        setScales(scaleData);
-        if (scaleData.length > 0 && !formScaleId) {
-          setFormScaleId(scaleData[0].id);
+        const arr = Array.isArray(scaleData) ? scaleData : (Array.isArray(scaleData?.results) ? scaleData.results : []);
+        setScales(arr);
+        if (arr.length > 0 && !formScaleId) {
+          setFormScaleId(arr[0].id);
         }
       }
     } catch {
@@ -705,7 +712,7 @@ export default function FormsBuilderPage() {
       {/* Tab 2: Competency Bank */}
       {activeTab === "COMPETENCIES" && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {competencies.map((comp) => (
+          {(Array.isArray(competencies) ? competencies : []).map((comp) => (
             <div
               key={comp.id}
               className="bg-card rounded-2xl border border-border p-5 space-y-3 shadow-sm hover:border-blue-500/40 transition-all"
@@ -733,7 +740,7 @@ export default function FormsBuilderPage() {
       {/* Tab 3: Rating Scales */}
       {activeTab === "SCALES" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {scales.map((scale) => (
+          {(Array.isArray(scales) ? scales : []).map((scale) => (
             <div
               key={scale.id}
               className="bg-card rounded-2xl border border-border p-6 space-y-4 shadow-sm"
@@ -810,7 +817,7 @@ export default function FormsBuilderPage() {
                     onChange={(e) => setFormTypeId(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    {evaluationTypes.map((t) => (
+                    {(Array.isArray(evaluationTypes) ? evaluationTypes : []).map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
                       </option>
@@ -844,7 +851,7 @@ export default function FormsBuilderPage() {
                     className="w-full px-3 py-2 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="">None / Custom per question</option>
-                    {scales.map((s) => (
+                    {(Array.isArray(scales) ? scales : []).map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.min_value}-{s.max_value})
                       </option>
@@ -1074,7 +1081,7 @@ export default function FormsBuilderPage() {
                     className="w-full px-3 py-2 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="">Use Form Default Scale</option>
-                    {scales.map((s) => (
+                    {(Array.isArray(scales) ? scales : []).map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.min_value}-{s.max_value})
                       </option>
@@ -1091,7 +1098,7 @@ export default function FormsBuilderPage() {
                   className="w-full px-3 py-2 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="">None (General Question)</option>
-                  {competencies.map((c) => (
+                  {(Array.isArray(competencies) ? competencies : []).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.code})
                     </option>
