@@ -1,4 +1,5 @@
 from django.db import connection
+from django.db.models import Avg, Count
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -21,6 +22,8 @@ from .serializers import (
     ReportSnapshotSerializer
 )
 from apps.cycles.models import EvaluationCycle
+from apps.forms.models import EvaluationForm, FormSection, FormQuestion, QuestionOption
+from apps.evaluations.models import Evaluation, EvaluationAssignment, EvaluationAnswer
 
 class ReportsSummaryView(APIView):
     permission_classes = [IsAuthenticated]
@@ -49,16 +52,248 @@ class ReportsSummaryView(APIView):
         if cycle_id:
             overdue_qs = overdue_qs.filter(cycle_id=cycle_id)
 
-        # Fallback if views have no data yet: generate live summary from cycles
+        # 5. Cycles List
         cycles = EvaluationCycle.objects.all().order_by('-start_date')
         cycles_data = [{"id": c.id, "name": c.name, "code": c.code, "status": c.status} for c in cycles]
 
+        # 6. Overall Summary Metrics
+        total_evals = Evaluation.objects.filter(status='SUBMITTED')
+        guest_evals = total_evals.filter(assignment__evaluator__user_type='EXTERNAL').count()
+        user_evals = total_evals.count() - guest_evals
+        avg_score = total_evals.filter(overall_score__isnull=False).aggregate(avg=Avg('overall_score'))['avg']
+
+        # 7. Forms Summary List
+        forms = EvaluationForm.objects.select_related('evaluation_type').order_by('-updated_at')
+        forms_data = []
+        for f in forms:
+            f_evals = Evaluation.objects.filter(assignment__form_id=f.id, status='SUBMITTED')
+            f_count = f_evals.count()
+            f_guest = f_evals.filter(assignment__evaluator__user_type='EXTERNAL').count()
+            f_user = f_count - f_guest
+            f_avg = f_evals.filter(overall_score__isnull=False).aggregate(avg=Avg('overall_score'))['avg']
+            forms_data.append({
+                "id": f.id,
+                "code": f.code,
+                "name": f.name,
+                "status": f.status,
+                "type_name": f.evaluation_type.name if f.evaluation_type else "",
+                "total_submissions": f_count,
+                "guest_submissions": f_guest,
+                "user_submissions": f_user,
+                "average_score": round(float(f_avg), 2) if f_avg is not None else None,
+            })
+
         return Response({
+            "overall_stats": {
+                "total_forms": forms.count(),
+                "total_submissions": total_evals.count(),
+                "guest_submissions": guest_evals,
+                "user_submissions": user_evals,
+                "average_score": round(float(avg_score), 2) if avg_score is not None else None,
+            },
             "cycles": cycles_data,
+            "forms": forms_data,
             "progress": CycleProgressSerializer(progress_qs, many=True).data,
             "grade_distribution": GradeDistributionSerializer(grade_qs, many=True).data,
             "unit_competency_averages": UnitCompetencyAvgSerializer(unit_qs, many=True).data,
             "overdue_assignments": OverdueAssignmentSerializer(overdue_qs[:50], many=True).data,
+        })
+
+class FormReportsListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        forms = EvaluationForm.objects.select_related('evaluation_type').order_by('-updated_at')
+        result = []
+        for f in forms:
+            evals = Evaluation.objects.filter(assignment__form_id=f.id)
+            total_submissions = evals.filter(status='SUBMITTED').count()
+            guest_submissions = evals.filter(status='SUBMITTED', assignment__evaluator__user_type='EXTERNAL').count()
+            user_submissions = total_submissions - guest_submissions
+            avg_score = evals.filter(status='SUBMITTED', overall_score__isnull=False).aggregate(avg=Avg('overall_score'))['avg']
+            latest = evals.filter(status='SUBMITTED').order_by('-submitted_at').values_list('submitted_at', flat=True).first()
+
+            result.append({
+                "id": f.id,
+                "code": f.code,
+                "name": f.name,
+                "version": f.version,
+                "status": f.status,
+                "type_name": f.evaluation_type.name if f.evaluation_type else "",
+                "total_submissions": total_submissions,
+                "guest_submissions": guest_submissions,
+                "user_submissions": user_submissions,
+                "average_score": round(float(avg_score), 2) if avg_score is not None else None,
+                "latest_submission": latest.isoformat() if latest else None,
+            })
+        return Response(result)
+
+class FormReportDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        try:
+            form = EvaluationForm.objects.select_related('evaluation_type').prefetch_related(
+                'sections__questions__options',
+                'sections__questions__scale__levels'
+            ).get(pk=pk)
+        except EvaluationForm.DoesNotExist:
+            return Response({"error": "Evaluation form not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        evals_qs = Evaluation.objects.filter(assignment__form_id=form.id).select_related(
+            'assignment__evaluator',
+            'assignment__evaluatee'
+        ).prefetch_related(
+            'answers__question',
+            'answers__option'
+        ).order_by('-submitted_at', '-id')
+
+        submitted_evals = [e for e in evals_qs if e.status == 'SUBMITTED']
+        total_submissions = len(submitted_evals)
+        guest_submissions = sum(1 for e in submitted_evals if e.assignment.evaluator.user_type == 'EXTERNAL')
+        user_submissions = total_submissions - guest_submissions
+
+        scores = [float(e.overall_score) for e in submitted_evals if e.overall_score is not None]
+        avg_score = round(sum(scores) / len(scores), 2) if scores else None
+        min_score = round(min(scores), 2) if scores else None
+        max_score = round(max(scores), 2) if scores else None
+
+        # Section and Question analytics
+        sections_data = []
+        for sec in form.sections.all().order_by('sort_order'):
+            q_data = []
+            for q in sec.questions.all().order_by('sort_order'):
+                all_answers = EvaluationAnswer.objects.filter(
+                    evaluation__assignment__form_id=form.id,
+                    evaluation__status='SUBMITTED',
+                    question_id=q.id
+                ).select_related('evaluation__assignment__evaluator', 'option')
+
+                q_ratings = [float(a.rating_value) for a in all_answers if a.rating_value is not None and not a.is_not_applicable]
+                q_avg = round(sum(q_ratings) / len(q_ratings), 2) if q_ratings else None
+                na_count = sum(1 for a in all_answers if a.is_not_applicable)
+
+                # Rating distribution (1 to 5)
+                rating_counts = {str(i): 0 for i in range(1, 6)}
+                for r in q_ratings:
+                    k = str(int(round(r)))
+                    if k in rating_counts:
+                        rating_counts[k] += 1
+
+                # Choice options distribution
+                choice_counts = []
+                if q.options.exists():
+                    opt_map = {opt.id: {"id": opt.id, "label": opt.label, "label_km": opt.label_km, "count": 0} for opt in q.options.all()}
+                    for a in all_answers:
+                        if a.option_id and a.option_id in opt_map:
+                            opt_map[a.option_id]["count"] += 1
+                    choice_counts = list(opt_map.values())
+
+                # Yes/No distribution
+                yes_no = {"yes": 0, "no": 0}
+                if q.question_type == 'YES_NO':
+                    for a in all_answers:
+                        if a.bool_value is True:
+                            yes_no["yes"] += 1
+                        elif a.bool_value is False:
+                            yes_no["no"] += 1
+
+                # Sample comments
+                comments = []
+                for a in all_answers:
+                    c_text = (a.comment_text or a.text_value or '').strip()
+                    if c_text:
+                        evaluator = a.evaluation.assignment.evaluator
+                        eval_name = evaluator.get_full_name() or evaluator.username
+                        comments.append({
+                            "evaluator_name": eval_name,
+                            "evaluator_type": evaluator.user_type,
+                            "comment": c_text,
+                            "date": a.answered_at.isoformat() if a.answered_at else None
+                        })
+
+                q_data.append({
+                    "id": q.id,
+                    "question_text": q.question_text,
+                    "question_text_km": q.question_text_km,
+                    "question_type": q.question_type,
+                    "is_required": q.is_required,
+                    "is_scored": q.is_scored,
+                    "weight": float(q.weight),
+                    "answers_count": all_answers.count(),
+                    "average_rating": q_avg,
+                    "na_count": na_count,
+                    "rating_counts": rating_counts,
+                    "choice_counts": choice_counts,
+                    "yes_no_counts": yes_no,
+                    "comments": comments[:10],
+                })
+
+            sections_data.append({
+                "id": sec.id,
+                "title": sec.title,
+                "title_km": sec.title_km,
+                "weight": float(sec.weight),
+                "questions": q_data
+            })
+
+        # Submissions log
+        submissions_log = []
+        for e in submitted_evals[:100]:
+            evaluator = e.assignment.evaluator
+            ans_items = []
+            for a in e.answers.all():
+                opt_label = a.option.label if a.option else None
+                ans_items.append({
+                    "question_id": a.question_id,
+                    "question_text": a.question.question_text,
+                    "rating_value": float(a.rating_value) if a.rating_value is not None else None,
+                    "text_value": a.text_value,
+                    "number_value": float(a.number_value) if a.number_value is not None else None,
+                    "bool_value": a.bool_value,
+                    "date_value": str(a.date_value) if a.date_value else None,
+                    "option_label": opt_label,
+                    "comment_text": a.comment_text,
+                    "is_not_applicable": a.is_not_applicable
+                })
+
+            submissions_log.append({
+                "id": e.id,
+                "status": e.status,
+                "overall_score": float(e.overall_score) if e.overall_score is not None else None,
+                "submitted_at": e.submitted_at.isoformat() if e.submitted_at else None,
+                "evaluator_name": evaluator.get_full_name() or evaluator.username,
+                "evaluator_email": evaluator.email,
+                "evaluator_type": evaluator.user_type,
+                "relationship_type": e.assignment.relationship_type,
+                "overall_comment": e.overall_comment,
+                "strengths": e.strengths,
+                "improvements": e.improvements,
+                "answers_count": len(ans_items),
+                "answers": ans_items
+            })
+
+        return Response({
+            "form": {
+                "id": form.id,
+                "code": form.code,
+                "name": form.name,
+                "description": form.description,
+                "version": form.version,
+                "total_weight": float(form.total_weight),
+                "status": form.status,
+                "type_name": form.evaluation_type.name if form.evaluation_type else "",
+            },
+            "summary": {
+                "total_submissions": total_submissions,
+                "guest_submissions": guest_submissions,
+                "user_submissions": user_submissions,
+                "average_score": avg_score,
+                "min_score": min_score,
+                "max_score": max_score,
+            },
+            "sections": sections_data,
+            "submissions": submissions_log
         })
 
 class ReportSnapshotCreateView(APIView):

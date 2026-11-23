@@ -21,7 +21,8 @@ import {
   ArrowRight,
   Share2,
   Copy,
-  ExternalLink
+  ExternalLink,
+  BarChart2
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -544,6 +545,17 @@ export default function FormsBuilderPage() {
                       >
                         <Share2 className="w-3.5 h-3.5" />
                         <span>Serve Form</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          window.location.href = `/reports?form_id=${form.id}`;
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40 text-xs font-semibold transition-colors"
+                        title="View Form Submissions & Analytics Report"
+                      >
+                        <BarChart2 className="w-3.5 h-3.5" />
+                        <span>Report</span>
                       </button>
                       <button
                         onClick={(e) => {
