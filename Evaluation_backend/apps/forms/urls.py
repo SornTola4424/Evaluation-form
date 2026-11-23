@@ -7,7 +7,9 @@ from .views import (
     FormAddQuestionView,
     FormQuestionDetailView,
     CompetencyListView,
-    RatingScaleListView
+    RatingScaleListView,
+    PublicFormDetailView,
+    PublicFormSubmitView,
 )
 
 urlpatterns = [
@@ -19,4 +21,6 @@ urlpatterns = [
     path('questions/<int:pk>/', FormQuestionDetailView.as_view(), name='question-detail'),
     path('competencies/', CompetencyListView.as_view(), name='competency-list'),
     path('rating-scales/', RatingScaleListView.as_view(), name='rating-scale-list'),
+    path('public/forms/<int:pk>/', PublicFormDetailView.as_view(), name='public-form-detail'),
+    path('public/forms/<int:pk>/submit/', PublicFormSubmitView.as_view(), name='public-form-submit'),
 ]

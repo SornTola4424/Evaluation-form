@@ -1,9 +1,12 @@
 from django.db.models import Count
+from django.utils import timezone
+from django.db import transaction
+import uuid
 from rest_framework import generics, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from drf_spectacular.utils import extend_schema
 
 from .models import (
@@ -25,6 +28,16 @@ from .serializers import (
     CreateQuestionSerializer,
     FormQuestionSerializer
 )
+from apps.accounts.models import User
+from apps.cycles.models import EvaluationCycle, CycleForm, RelationshipType
+from apps.evaluations.models import (
+    EvaluationAssignment,
+    Evaluation,
+    EvaluationAnswer,
+    AssignmentStatus,
+    EvaluationStatus
+)
+from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
 
 def is_admin(user):
     if user.is_staff or user.is_superuser:
@@ -201,3 +214,197 @@ class RatingScaleListView(generics.ListAPIView):
     queryset = RatingScale.objects.prefetch_related('levels').order_by('id')
     serializer_class = RatingScaleSerializer
     pagination_class = None
+
+class PublicFormDetailView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(responses={200: EvaluationFormDetailSerializer})
+    def get(self, request, pk):
+        try:
+            form = EvaluationForm.objects.select_related(
+                'evaluation_type',
+                'default_scale'
+            ).prefetch_related(
+                'sections__questions__options',
+                'sections__questions__scale__levels',
+                'sections__questions__competency'
+            ).get(pk=pk)
+        except EvaluationForm.DoesNotExist:
+            raise NotFound("Evaluation form not found")
+
+        # Allow PUBLISHED forms for public, or any form if staff/admin
+        if form.status != 'PUBLISHED' and not (request.user.is_authenticated and is_admin(request.user)):
+            raise PermissionDenied("This evaluation form is not currently open for responses")
+
+        data = EvaluationFormDetailSerializer(form).data
+
+        # Provide respondent authentication status
+        if request.user and request.user.is_authenticated:
+            data['respondent_info'] = {
+                'is_authenticated': True,
+                'id': request.user.id,
+                'username': request.user.username,
+                'name': request.user.get_full_name() or request.user.username,
+                'email': request.user.email,
+                'role': getattr(request.user, 'role', 'USER'),
+            }
+        else:
+            data['respondent_info'] = {
+                'is_authenticated': False,
+            }
+
+        return Response(data)
+
+class PublicFormSubmitView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request, pk):
+        try:
+            form = EvaluationForm.objects.select_related('created_by').get(pk=pk)
+        except EvaluationForm.DoesNotExist:
+            raise NotFound("Evaluation form not found")
+
+        if form.status != 'PUBLISHED' and not (request.user.is_authenticated and is_admin(request.user)):
+            raise PermissionDenied("This evaluation form is not currently open for responses")
+
+        req_data = request.data
+        answers_list = req_data.get('answers', [])
+        guest_name = (req_data.get('guest_name') or '').strip()
+        guest_email = (req_data.get('guest_email') or '').strip().lower()
+        overall_comment = req_data.get('overall_comment') or ''
+        strengths = req_data.get('strengths') or ''
+        improvements = req_data.get('improvements') or ''
+
+        # Determine Cycle
+        cycle = None
+        cycle_form = CycleForm.objects.filter(form=form).select_related('cycle').first()
+        if cycle_form:
+            cycle = cycle_form.cycle
+        if not cycle:
+            cycle = EvaluationCycle.objects.filter(status__in=['OPEN', 'ACTIVE']).order_by('-start_date').first()
+        if not cycle:
+            cycle = EvaluationCycle.objects.order_by('-id').first()
+        if not cycle:
+            raise ValidationError("No evaluation cycle found to associate with this form response.")
+
+        # Determine Evaluatee
+        evaluatee = form.created_by
+        if not evaluatee:
+            evaluatee = User.objects.filter(is_superuser=True).first() or User.objects.first()
+
+        now = timezone.now()
+        due_date = getattr(cycle, 'evaluator_deadline', None) or (now.date() + timezone.timedelta(days=30))
+
+        with transaction.atomic():
+            # Determine Evaluator (Authenticated User or Guest)
+            if request.user and request.user.is_authenticated:
+                evaluator = request.user
+                rel_type = RelationshipType.SELF if evaluator.id == evaluatee.id else RelationshipType.PEER
+                assignment = EvaluationAssignment.objects.filter(
+                    cycle=cycle,
+                    evaluatee=evaluatee,
+                    evaluator=evaluator,
+                    relationship_type=rel_type,
+                    course_offering__isnull=True
+                ).first()
+                if not assignment:
+                    assignment = EvaluationAssignment.objects.create(
+                        cycle=cycle,
+                        evaluatee=evaluatee,
+                        evaluator=evaluator,
+                        relationship_type=rel_type,
+                        form=form,
+                        status=AssignmentStatus.PENDING,
+                        assignment_source='MANUAL',
+                        due_date=due_date,
+                    )
+            else:
+                evaluator = None
+                if guest_email:
+                    evaluator = User.objects.filter(email=guest_email, user_type='EXTERNAL').first()
+                if not evaluator:
+                    uname = f"guest_{uuid.uuid4().hex[:10]}"
+                    email = guest_email if guest_email else f"{uname}@guest.evaluation"
+                    first_name = guest_name.split()[0] if guest_name else "Guest"
+                    last_name = " ".join(guest_name.split()[1:]) if (guest_name and len(guest_name.split()) > 1) else "Respondent"
+                    evaluator = User.objects.create_user(
+                        username=uname,
+                        email=email,
+                        password=f"GuestPass_{uuid.uuid4().hex[:12]}!",
+                        user_type='EXTERNAL',
+                        first_name=first_name,
+                        last_name=last_name,
+                    )
+                rel_type = RelationshipType.EXTERNAL
+                assignment = EvaluationAssignment.objects.create(
+                    cycle=cycle,
+                    evaluatee=evaluatee,
+                    evaluator=evaluator,
+                    relationship_type=rel_type,
+                    form=form,
+                    status=AssignmentStatus.PENDING,
+                    assignment_source='MANUAL',
+                    due_date=due_date,
+                )
+
+            # Get or create Evaluation header
+            evaluation, _ = Evaluation.objects.get_or_create(
+                assignment=assignment,
+                defaults={
+                    'status': EvaluationStatus.DRAFT,
+                    'started_at': now,
+                    'overall_comment': overall_comment or None,
+                    'strengths': strengths or None,
+                    'improvements': improvements or None,
+                    'ip_address': request.META.get('REMOTE_ADDR'),
+                }
+            )
+
+            # Update text fields
+            evaluation.started_at = evaluation.started_at or now
+            evaluation.status = EvaluationStatus.DRAFT
+            if overall_comment:
+                evaluation.overall_comment = overall_comment
+            if strengths:
+                evaluation.strengths = strengths
+            if improvements:
+                evaluation.improvements = improvements
+            evaluation.updated_at = now
+            evaluation.save()
+
+            # Save Answers
+            for ans in answers_list:
+                q_id = ans.get('question_id')
+                if not q_id:
+                    continue
+                EvaluationAnswer.objects.update_or_create(
+                    evaluation=evaluation,
+                    question_id=q_id,
+                    defaults={
+                        'rating_value': ans.get('rating_value'),
+                        'option_id': ans.get('option_id'),
+                        'text_value': ans.get('text_value'),
+                        'number_value': ans.get('number_value'),
+                        'bool_value': ans.get('bool_value'),
+                        'date_value': ans.get('date_value'),
+                        'comment_text': ans.get('comment_text'),
+                        'is_not_applicable': bool(ans.get('is_not_applicable', False)),
+                        'answered_at': now,
+                    }
+                )
+
+            # Execute PL/SQL submission logic
+            try:
+                OracleEvaluationProcs.submit_evaluation(evaluation.id)
+                evaluation.refresh_from_db()
+            except Exception as e:
+                raise e
+
+        return Response({
+            "success": True,
+            "message": "Evaluation form successfully submitted! Thank you for your feedback.",
+            "evaluation_id": evaluation.id,
+            "overall_score": float(evaluation.overall_score) if evaluation.overall_score is not None else None,
+            "status": evaluation.status,
+            "evaluator_name": evaluator.get_full_name() or evaluator.username,
+        }, status=status.HTTP_201_CREATED)

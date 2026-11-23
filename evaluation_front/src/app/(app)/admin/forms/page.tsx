@@ -18,7 +18,10 @@ import {
   Trash2,
   AlertCircle,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  Share2,
+  Copy,
+  ExternalLink
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -117,6 +120,7 @@ export default function FormsBuilderPage() {
   const [showAddSectionModal, setShowAddSectionModal] = useState(false);
   const [showAddQuestionModal, setShowAddQuestionModal] = useState(false);
   const [targetSectionId, setTargetSectionId] = useState<number | null>(null);
+  const [shareModalForm, setShareModalForm] = useState<FormItem | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form creation state
@@ -533,6 +537,17 @@ export default function FormsBuilderPage() {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
+                          setShareModalForm(form);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/40 text-xs font-semibold transition-colors"
+                        title="Serve Form to Guests and Users"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Serve Form</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
                           handleInspectForm(form.id);
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-xs font-semibold text-foreground transition-colors"
@@ -565,13 +580,23 @@ export default function FormsBuilderPage() {
                 <span>Form Structure Inspector</span>
               </h3>
               {selectedFormDetail && (
-                <button
-                  onClick={() => setShowAddSectionModal(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Section</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => window.open(`/serve/forms/${selectedFormDetail.id}`, "_blank")}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border text-foreground text-xs font-medium hover:bg-accent transition-colors"
+                    title="Open live runner in new tab"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Live Runner</span>
+                  </button>
+                  <button
+                    onClick={() => setShowAddSectionModal(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Section</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1146,6 +1171,88 @@ export default function FormsBuilderPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Serve & Share Form Modal */}
+      {shareModalForm && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card rounded-3xl max-w-lg w-full p-6 border border-border shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-600/10 text-blue-600 flex items-center justify-center">
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-base">Serve Evaluation Form</h3>
+                  <p className="text-xs text-muted-foreground">{shareModalForm.name}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShareModalForm(null)}
+                className="text-muted-foreground hover:text-foreground p-1 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 space-y-1.5 text-slate-700 dark:text-slate-300">
+                <p className="font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+                  <CheckCircle className="w-4 h-4 text-emerald-500" />
+                  <span>Available for Guests & Authenticated Users</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  This public runner link allows anyone to complete the evaluation. Guests do not need to sign in; logged-in users have responses automatically tied to their profile.
+                </p>
+              </div>
+
+              <div>
+                <label className="font-semibold text-foreground block mb-1.5">
+                  Public Shareable URL
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={`${typeof window !== "undefined" ? window.location.origin : ""}/serve/forms/${shareModalForm.id}`}
+                    className="flex-1 px-3 py-2.5 bg-muted/60 border border-border rounded-xl font-mono text-xs text-foreground focus:outline-none select-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `${window.location.origin}/serve/forms/${shareModalForm.id}`;
+                      navigator.clipboard.writeText(url);
+                      toast.success("Public link copied to clipboard!");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs transition-colors shadow-sm"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border/80">
+                <span className="text-muted-foreground text-xs">
+                  Status:{" "}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {shareModalForm.status}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.open(`/serve/forms/${shareModalForm.id}`, "_blank");
+                    setShareModalForm(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent hover:bg-accent/80 text-foreground font-semibold text-xs transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Open Live Form Runner</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

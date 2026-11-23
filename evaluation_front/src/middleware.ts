@@ -7,6 +7,7 @@ export function middleware(request: NextRequest) {
   const isAuthenticated = Boolean(accessToken || refreshToken);
 
   const isAuthPage = pathname.startsWith("/login");
+  const isServePage = pathname.startsWith("/serve");
   const isApiRoute = pathname.startsWith("/api");
   const isPublicStatic =
     pathname.startsWith("/_next") ||
@@ -15,7 +16,7 @@ export function middleware(request: NextRequest) {
     pathname.endsWith(".png") ||
     pathname.endsWith(".jpg");
 
-  if (isPublicStatic || isApiRoute) {
+  if (isPublicStatic || isApiRoute || isServePage) {
     return NextResponse.next();
   }
 

@@ -187,3 +187,75 @@ class EvaluationFormAPITests(TestCase):
             'name': 'Hacker Form'
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_public_form_detail_and_submit_by_guest(self):
+        # 1. Fetch form 1 as a guest without authentication
+        self.client.logout()
+        res = self.client.get('/api/v1/public/forms/1/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['id'], 1)
+        self.assertFalse(res.data['respondent_info']['is_authenticated'])
+        self.assertGreater(len(res.data['sections']), 0)
+
+        # 2. Submit form as a guest
+        questions = []
+        for sec in res.data['sections']:
+            for q in sec['questions']:
+                questions.append(q)
+
+        answers = []
+        for q in questions:
+            if q['question_type'] == 'RATING':
+                answers.append({'question_id': q['id'], 'rating_value': 4.0})
+            elif q['question_type'] == 'TEXT':
+                answers.append({'question_id': q['id'], 'text_value': 'Great guest feedback'})
+            else:
+                answers.append({'question_id': q['id'], 'is_not_applicable': True})
+
+        submit_payload = {
+            'guest_name': 'Somnang Meas',
+            'guest_email': 'somnang.meas@example.com',
+            'overall_comment': 'Excellent service and evaluation system',
+            'strengths': 'Very fast and responsive',
+            'improvements': 'None observed',
+            'answers': answers
+        }
+
+        submit_res = self.client.post('/api/v1/public/forms/1/submit/', submit_payload, format='json')
+        self.assertEqual(submit_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(submit_res.data['success'])
+        self.assertEqual(submit_res.data['status'], 'SUBMITTED')
+        self.assertIsNotNone(submit_res.data['overall_score'])
+
+    def test_public_form_detail_and_submit_by_authenticated_user(self):
+        # Authenticate as regular user
+        self.client.force_authenticate(user=self.regular_user)
+        res = self.client.get('/api/v1/public/forms/1/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data['respondent_info']['is_authenticated'])
+        self.assertEqual(res.data['respondent_info']['id'], self.regular_user.id)
+
+        # Submit as authenticated user
+        questions = []
+        for sec in res.data['sections']:
+            for q in sec['questions']:
+                questions.append(q)
+
+        answers = []
+        for q in questions:
+            if q['question_type'] == 'RATING':
+                answers.append({'question_id': q['id'], 'rating_value': 5.0})
+            elif q['question_type'] == 'TEXT':
+                answers.append({'question_id': q['id'], 'text_value': 'Feedback from authenticated staff'})
+            else:
+                answers.append({'question_id': q['id'], 'is_not_applicable': True})
+
+        submit_payload = {
+            'overall_comment': 'Authenticated staff review',
+            'strengths': 'High teamwork',
+            'answers': answers
+        }
+        submit_res = self.client.post('/api/v1/public/forms/1/submit/', submit_payload, format='json')
+        self.assertEqual(submit_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(submit_res.data['success'])
+        self.assertEqual(submit_res.data['status'], 'SUBMITTED')
