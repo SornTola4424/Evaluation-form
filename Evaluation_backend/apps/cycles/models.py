@@ -4,13 +4,13 @@ from apps.common.models import OracleEmptyStringCleanMixin
 
 class CycleStatus(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'
-    ACTIVE = 'ACTIVE', 'Active'
-    CALCULATING = 'CALCULATING', 'Calculating'
-    CALCULATED = 'CALCULATED', 'Calculated'
+    SCHEDULED = 'SCHEDULED', 'Scheduled'
+    OPEN = 'OPEN', 'Open'
+    IN_REVIEW = 'IN_REVIEW', 'In Review'
     CALIBRATION = 'CALIBRATION', 'Calibration'
-    PUBLISHED = 'PUBLISHED', 'Published'
     CLOSED = 'CLOSED', 'Closed'
-    ARCHIVED = 'ARCHIVED', 'Archived'
+    PUBLISHED = 'PUBLISHED', 'Published'
+    CANCELLED = 'CANCELLED', 'Cancelled'
 
 class RelationshipType(models.TextChoices):
     SELF = 'SELF', 'Self'
@@ -20,15 +20,22 @@ class RelationshipType(models.TextChoices):
     STUDENT = 'STUDENT', 'Student'
     EXTERNAL = 'EXTERNAL', 'External'
 
+class PeriodType(models.TextChoices):
+    YEAR = 'YEAR', 'Year'
+    SEMESTER = 'SEMESTER', 'Semester'
+    QUARTER = 'QUARTER', 'Quarter'
+    HALF = 'HALF', 'Half'
+    MONTH = 'MONTH', 'Month'
+    CUSTOM = 'CUSTOM', 'Custom'
+
 class AcademicPeriod(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
-    code = models.CharField(max_length=50, unique=True)
-    name = models.CharField(max_length=100)
-    academic_year = models.CharField(max_length=20)
-    semester = models.CharField(max_length=20)
+    code = models.CharField(max_length=30, unique=True)
+    name = models.CharField(max_length=150)
+    period_type = models.CharField(max_length=20, choices=PeriodType.choices, default=PeriodType.YEAR)
     start_date = models.DateField()
     end_date = models.DateField()
-    is_active = models.BooleanField(default=True)
+    is_current = models.BooleanField(default=False)
 
     class Meta:
         managed = False
@@ -138,7 +145,7 @@ class CycleForm(models.Model):
     cycle = models.ForeignKey(EvaluationCycle, on_delete=models.DO_NOTHING, db_column='cycle_id', related_name='cycle_forms')
     form = models.ForeignKey('forms.EvaluationForm', on_delete=models.DO_NOTHING, db_column='form_id')
     relationship_type = models.CharField(max_length=20, choices=RelationshipType.choices)
-    target_role = models.ForeignKey('accounts.Role', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='target_role_id')
+    weight_in_final = models.DecimalField(max_digits=6, decimal_places=2, default=100.00)
 
     class Meta:
         managed = False

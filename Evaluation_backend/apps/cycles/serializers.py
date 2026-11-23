@@ -12,7 +12,7 @@ from .models import (
 class AcademicPeriodSerializer(serializers.ModelSerializer):
     class Meta:
         model = AcademicPeriod
-        fields = ['id', 'code', 'name', 'academic_year', 'semester', 'start_date', 'end_date', 'is_active']
+        fields = ['id', 'code', 'name', 'period_type', 'start_date', 'end_date', 'is_current']
 
 class EvaluationTypeSerializer(serializers.ModelSerializer):
     class Meta:
@@ -29,11 +29,10 @@ class CycleScopeSerializer(serializers.ModelSerializer):
 
 class CycleFormSerializer(serializers.ModelSerializer):
     form_name = serializers.CharField(source='form.name', read_only=True)
-    target_role_name = serializers.CharField(source='target_role.name', read_only=True)
 
     class Meta:
         model = CycleForm
-        fields = ['id', 'cycle_id', 'form_id', 'form_name', 'relationship_type', 'target_role_id', 'target_role_name']
+        fields = ['id', 'cycle_id', 'form_id', 'form_name', 'relationship_type', 'weight_in_final']
 
 class EvaluationCycleSerializer(serializers.ModelSerializer):
     type_name = serializers.CharField(source='evaluation_type.name', read_only=True)
@@ -85,14 +84,24 @@ class EvaluationCycleSerializer(serializers.ModelSerializer):
         return getattr(obj, '_results_count', 0)
 
 class CreateEvaluationCycleSerializer(serializers.ModelSerializer):
+    evaluation_type_id = serializers.IntegerField(write_only=True, required=False)
+    period_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    self_review_deadline = serializers.DateField(required=False, allow_null=True)
+    evaluator_deadline = serializers.DateField(required=False, allow_null=True)
+    calibration_deadline = serializers.DateField(required=False, allow_null=True)
+    result_release_date = serializers.DateField(required=False, allow_null=True)
+
     class Meta:
         model = EvaluationCycle
         fields = [
+            'id',
             'code',
             'name',
             'description',
             'evaluation_type',
+            'evaluation_type_id',
             'period',
+            'period_id',
             'start_date',
             'end_date',
             'self_review_deadline',
@@ -102,3 +111,56 @@ class CreateEvaluationCycleSerializer(serializers.ModelSerializer):
             'status',
             'is_anonymous',
         ]
+        extra_kwargs = {
+            'evaluation_type': {'required': False},
+            'period': {'required': False, 'allow_null': True},
+            'description': {'required': False, 'allow_null': True},
+            'status': {'required': False},
+            'is_anonymous': {'required': False},
+        }
+
+    def to_internal_value(self, data):
+        # Convert empty strings in date and nullable fields to None
+        mutable_data = data.copy() if hasattr(data, 'copy') else dict(data)
+        for field_name in [
+            'self_review_deadline',
+            'evaluator_deadline',
+            'calibration_deadline',
+            'result_release_date',
+            'period',
+            'period_id',
+            'description'
+        ]:
+            if field_name in mutable_data and mutable_data[field_name] == "":
+                mutable_data[field_name] = None
+        return super().to_internal_value(mutable_data)
+
+    def validate(self, attrs):
+        if 'evaluation_type_id' in attrs:
+            type_id = attrs.pop('evaluation_type_id')
+            try:
+                attrs['evaluation_type'] = EvaluationType.objects.get(pk=type_id)
+            except EvaluationType.DoesNotExist:
+                raise serializers.ValidationError({'evaluation_type_id': 'Evaluation type not found.'})
+        elif 'evaluation_type' not in attrs:
+            first_type = EvaluationType.objects.first()
+            if first_type:
+                attrs['evaluation_type'] = first_type
+            else:
+                raise serializers.ValidationError({'evaluation_type': 'Evaluation type is required.'})
+
+        if 'period_id' in attrs:
+            p_id = attrs.pop('period_id')
+            if p_id:
+                try:
+                    attrs['period'] = AcademicPeriod.objects.get(pk=p_id)
+                except AcademicPeriod.DoesNotExist:
+                    raise serializers.ValidationError({'period_id': 'Academic period not found.'})
+            else:
+                attrs['period'] = None
+
+        if attrs.get('start_date') and attrs.get('end_date'):
+            if attrs['end_date'] < attrs['start_date']:
+                raise serializers.ValidationError({'end_date': 'End date must be greater than or equal to start date.'})
+
+        return attrs

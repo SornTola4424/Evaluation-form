@@ -25,6 +25,13 @@ from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
 from apps.evaluations.models import EvaluationAssignment
 from apps.results.models import EvaluationResult
 
+def is_admin(user):
+    if user.is_staff or user.is_superuser:
+        return True
+    if hasattr(user, 'has_any_role') and user.has_any_role(['SUPER_ADMIN', 'HR_ADMIN']):
+        return True
+    return False
+
 class EvaluationCycleListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -33,12 +40,11 @@ class EvaluationCycleListCreateView(APIView):
         qs = EvaluationCycle.objects.select_related('evaluation_type', 'period', 'created_by').prefetch_related(
             'scopes__org_unit',
             'scopes__position',
-            'cycle_forms__form',
-            'cycle_forms__target_role'
+            'cycle_forms__form'
         ).order_by('-start_date', '-id')
 
         status_param = request.query_params.get('status')
-        if status_param:
+        if status_param and status_param != 'ALL':
             qs = qs.filter(status=status_param)
 
         cycles = list(qs)
@@ -55,7 +61,7 @@ class EvaluationCycleListCreateView(APIView):
 
     @extend_schema(request=CreateEvaluationCycleSerializer, responses={201: EvaluationCycleSerializer})
     def post(self, request):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_admin(request.user):
             raise PermissionDenied("Only administrators can create evaluation cycles")
 
         serializer = CreateEvaluationCycleSerializer(data=request.data)
@@ -74,8 +80,7 @@ class EvaluationCycleDetailView(APIView):
             cycle = EvaluationCycle.objects.select_related('evaluation_type', 'period', 'created_by').prefetch_related(
                 'scopes__org_unit',
                 'scopes__position',
-                'cycle_forms__form',
-                'cycle_forms__target_role'
+                'cycle_forms__form'
             ).get(pk=pk)
         except EvaluationCycle.DoesNotExist:
             raise NotFound("Evaluation cycle not found")
@@ -84,11 +89,37 @@ class EvaluationCycleDetailView(APIView):
         cycle._results_count = EvaluationResult.objects.filter(cycle_id=cycle.id).count()
         return Response(EvaluationCycleSerializer(cycle).data)
 
+    def put(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can update evaluation cycles")
+        try:
+            cycle = EvaluationCycle.objects.get(pk=pk)
+        except EvaluationCycle.DoesNotExist:
+            raise NotFound("Evaluation cycle not found")
+
+        serializer = CreateEvaluationCycleSerializer(cycle, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        full_cycle = EvaluationCycle.objects.select_related('evaluation_type', 'period', 'created_by').get(pk=cycle.id)
+        return Response(EvaluationCycleSerializer(full_cycle).data)
+
+    def delete(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can delete evaluation cycles")
+        try:
+            cycle = EvaluationCycle.objects.get(pk=pk)
+        except EvaluationCycle.DoesNotExist:
+            raise NotFound("Evaluation cycle not found")
+
+        cycle.delete()
+        return Response({"success": True, "message": "Evaluation cycle deleted successfully"})
+
 class CycleGenerateAssignmentsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_admin(request.user):
             raise PermissionDenied("Only administrators can generate assignments")
 
         try:
@@ -99,9 +130,9 @@ class CycleGenerateAssignmentsView(APIView):
         # Invoke Oracle PL/SQL function
         created_count = OracleEvaluationProcs.generate_assignments(cycle.id)
 
-        # Update cycle status to ACTIVE if currently DRAFT
+        # Update cycle status to OPEN if currently DRAFT
         if cycle.status == CycleStatus.DRAFT:
-            cycle.status = CycleStatus.ACTIVE
+            cycle.status = CycleStatus.OPEN
             cycle.updated_at = timezone.now()
             cycle.save(update_fields=['status', 'updated_at'])
 
@@ -116,7 +147,7 @@ class CycleCalculateResultsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_admin(request.user):
             raise PermissionDenied("Only administrators can calculate results")
 
         try:
@@ -141,7 +172,7 @@ class CyclePublishResultsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_admin(request.user):
             raise PermissionDenied("Only administrators can publish results")
 
         try:
@@ -161,7 +192,7 @@ class CyclePublishResultsView(APIView):
 
 class AcademicPeriodListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
-    queryset = AcademicPeriod.objects.filter(is_active=True).order_by('-start_date')
+    queryset = AcademicPeriod.objects.all().order_by('-start_date')
     serializer_class = AcademicPeriodSerializer
     pagination_class = None
 

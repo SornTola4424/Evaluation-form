@@ -122,17 +122,17 @@ export default function CyclesScopePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          code,
-          name,
-          description,
-          evaluation_type: typeId,
-          period: periodId || null,
+          code: code.trim().toUpperCase(),
+          name: name.trim(),
+          description: description.trim() || null,
+          evaluation_type_id: typeId ? Number(typeId) : undefined,
+          period_id: periodId ? Number(periodId) : null,
           start_date: startDate,
           end_date: endDate,
-          self_review_deadline: selfDeadline,
-          evaluator_deadline: evalDeadline,
-          calibration_deadline: calibDeadline,
-          result_release_date: releaseDate,
+          self_review_deadline: selfDeadline || null,
+          evaluator_deadline: evalDeadline || null,
+          calibration_deadline: calibDeadline || null,
+          result_release_date: releaseDate || null,
           status: "DRAFT",
           is_anonymous: isAnonymous,
         }),
@@ -140,10 +140,13 @@ export default function CyclesScopePage() {
       if (res.ok) {
         toast.success("Evaluation cycle created successfully");
         setShowCreateModal(false);
+        setCode("");
+        setName("");
+        setDescription("");
         fetchCycles();
       } else {
         const err = await res.json();
-        toast.error(err.error || "Failed to create cycle");
+        toast.error(err.error || err.detail || "Failed to create cycle");
       }
     } catch {
       toast.error("Network error creating cycle");
@@ -275,7 +278,7 @@ export default function CyclesScopePage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6">
-          {filteredCycles.map((cycle) => (
+          {(Array.isArray(filteredCycles) ? filteredCycles : []).map((cycle) => (
             <div
               key={cycle.id}
               className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 hover:border-slate-300 dark:hover:border-slate-700 transition-all"
@@ -434,7 +437,7 @@ export default function CyclesScopePage() {
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                   >
                     <option value="">Select type...</option>
-                    {types.map((t) => (
+                    {(Array.isArray(types) ? types : []).map((t) => (
                       <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
                   </select>
@@ -461,7 +464,7 @@ export default function CyclesScopePage() {
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                 >
                   <option value="">None / Optional</option>
-                  {periods.map((p) => (
+                  {(Array.isArray(periods) ? periods : []).map((p) => (
                     <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
                   ))}
                 </select>
