@@ -257,13 +257,22 @@ class FormReportDetailView(APIView):
                     "is_not_applicable": a.is_not_applicable
                 })
 
+            raw_email = evaluator.email or ""
+            disp_email = raw_email
+            if "+" in raw_email and "@" in raw_email:
+                prefix, domain = raw_email.split("@", 1)
+                clean_prefix = prefix.split("+")[0]
+                disp_email = f"{clean_prefix}@{domain}"
+            elif ".sub." in raw_email:
+                disp_email = raw_email.split(".sub.")[0] + "@eval.local"
+
             submissions_log.append({
                 "id": e.id,
                 "status": e.status,
                 "overall_score": float(e.overall_score) if e.overall_score is not None else None,
                 "submitted_at": e.submitted_at.isoformat() if e.submitted_at else None,
                 "evaluator_name": evaluator.get_full_name() or evaluator.username,
-                "evaluator_email": evaluator.email,
+                "evaluator_email": disp_email,
                 "evaluator_type": evaluator.user_type,
                 "relationship_type": e.assignment.relationship_type,
                 "overall_comment": e.overall_comment,

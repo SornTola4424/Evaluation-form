@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Eye,
   CheckCircle,
+  CheckCircle2,
   FileText,
   Star,
   Loader2,
@@ -373,6 +374,36 @@ export default function FormsBuilderPage() {
     }
   };
 
+  const handleTogglePublish = async (form: FormItem) => {
+    try {
+      const nextStatus = form.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED";
+      const res = await fetch(`/api/proxy/v1/forms/${form.id}/`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.detail || "Failed to update form status");
+      }
+      toast.success(
+        nextStatus === "PUBLISHED"
+          ? `Form "${form.name}" is now PUBLISHED and open for responses!`
+          : `Form "${form.name}" has been set to DRAFT.`
+      );
+      loadData();
+      if (selectedFormDetail?.id === form.id) {
+        handleInspectForm(form.id);
+      }
+      if (shareModalForm?.id === form.id) {
+        setShareModalForm({ ...shareModalForm, status: nextStatus });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error updating form status";
+      toast.error(msg);
+    }
+  };
+
   const handleDeleteSection = async (sectionId: number, title: string) => {
     if (!confirm(`Are you sure you want to delete section "${title}"?`)) return;
     try {
@@ -516,7 +547,15 @@ export default function FormsBuilderPage() {
                         <span className="font-mono text-xs px-2 py-0.5 rounded bg-muted font-semibold text-foreground">
                           {form.code} v{form.version}
                         </span>
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400">
+                        <span
+                          className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+                            form.status === "PUBLISHED"
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400"
+                              : form.status === "DRAFT"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400"
+                              : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-400"
+                          }`}
+                        >
                           {form.status}
                         </span>
                         <span className="text-xs text-muted-foreground">Type: {form.type_name}</span>
@@ -534,7 +573,22 @@ export default function FormsBuilderPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleTogglePublish(form);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          form.status === "PUBLISHED"
+                            ? "bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                            : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
+                        }`}
+                        title={form.status === "PUBLISHED" ? "Set form to Draft" : "Publish form for responses"}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{form.status === "PUBLISHED" ? "Unpublish" : "Publish"}</span>
+                      </button>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1245,13 +1299,32 @@ export default function FormsBuilderPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-border/80">
-                <span className="text-muted-foreground text-xs">
-                  Status:{" "}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    {shareModalForm.status}
-                  </strong>
-                </span>
+              <div className="flex items-center justify-between pt-2 border-t border-border/80 flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground text-xs">
+                    Status:{" "}
+                    <strong
+                      className={
+                        shareModalForm.status === "PUBLISHED"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-amber-600 dark:text-amber-400"
+                      }
+                    >
+                      {shareModalForm.status}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePublish(shareModalForm)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                      shareModalForm.status === "PUBLISHED"
+                        ? "bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300"
+                        : "bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
+                    }`}
+                  >
+                    {shareModalForm.status === "PUBLISHED" ? "Unpublish" : "Publish Form"}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
