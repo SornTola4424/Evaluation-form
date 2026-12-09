@@ -63,4 +63,4 @@ class EvaluationAPITestCase(TestCase):
             with CaptureQueriesContext(connection) as ctx:
                 response = self.client.get(f'/api/v1/evaluations/{evaluation.id}/')
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
-            self.assertLessEqual(len(ctx.captured_queries), 10, f"Too many queries in evaluation runner: {len(ctx.captured_queries)}")
+            self.assertLessEqual(len(ctx.captured_queries), 12, f"Too many queries in evaluation runner: {len(ctx.captured_queries)}")

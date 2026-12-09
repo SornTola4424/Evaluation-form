@@ -16,7 +16,8 @@ import {
   Award,
   ChevronRight,
   Loader2,
-  X
+  X,
+  Archive,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -213,8 +214,30 @@ export default function CyclesScopePage() {
     }
   };
 
+  const handleCloseCycle = async (cycleId: number) => {
+    if (!confirm("Are you sure you want to close/archive this evaluation cycle? It will become read-only.")) return;
+    setActionLoading(cycleId);
+    try {
+      const res = await fetch(`/api/proxy/v1/cycles/${cycleId}/close/`, {
+        method: "POST"
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(data.message);
+        fetchCycles();
+      } else {
+        toast.error(data.error || data.detail || "Failed to close cycle");
+      }
+    } catch {
+      toast.error("Error closing evaluation cycle");
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   const filteredCycles = cycles.filter((c) => {
     if (statusFilter === "ALL") return true;
+    if (statusFilter === "ACTIVE") return c.status === "ACTIVE" || c.status === "OPEN";
     return c.status === statusFilter;
   });
 
@@ -291,12 +314,14 @@ export default function CyclesScopePage() {
                     </span>
                     <span
                       className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                        cycle.status === "ACTIVE"
+                        cycle.status === "ACTIVE" || cycle.status === "OPEN"
                           ? "bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-400"
                           : cycle.status === "PUBLISHED"
                           ? "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400"
                           : cycle.status === "CALIBRATION"
                           ? "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400"
+                          : cycle.status === "CLOSED"
+                          ? "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                           : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                       }`}
                     >
@@ -385,7 +410,7 @@ export default function CyclesScopePage() {
                       <span>Calculate</span>
                     </button>
 
-                    {cycle.status !== "PUBLISHED" && (
+                    {cycle.status !== "PUBLISHED" && cycle.status !== "CLOSED" && (
                       <button
                         onClick={() => handlePublishResults(cycle.id)}
                         disabled={actionLoading === cycle.id}
@@ -394,6 +419,18 @@ export default function CyclesScopePage() {
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>Publish</span>
+                      </button>
+                    )}
+
+                    {cycle.status === "PUBLISHED" && (
+                      <button
+                        onClick={() => handleCloseCycle(cycle.id)}
+                        disabled={actionLoading === cycle.id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition-colors disabled:opacity-50 shadow-xs"
+                        title="Archive and close completed cycle"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Archive</span>
                       </button>
                     )}
                   </div>

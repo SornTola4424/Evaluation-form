@@ -68,7 +68,6 @@ urlpatterns = [
     path('api/v1/', include('apps.results.urls')),
     path('api/v1/', include('apps.cycles.urls')),
     path('api/v1/', include('apps.forms.urls')),
-    path('api/v1/', include('apps.goals.urls')),
     path('api/v1/', include('apps.reports.urls')),
     path('api/v1/', include('apps.audit.urls')),
     path('api/v1/', include('apps.notifications.urls')),

@@ -6,12 +6,11 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.sqlite3
-.env
 .ENV
-.env.local
 .next/
 out/
 build/
 dist/
 .DS_Store
 Thumbs.db
+config.bat

@@ -6,7 +6,8 @@ export function middleware(request: NextRequest) {
   const refreshToken = request.cookies.get("refresh_token")?.value;
   const isAuthenticated = Boolean(accessToken || refreshToken);
 
-  const isAuthPage = pathname.startsWith("/login");
+  const isAuthPage = pathname.startsWith("/login") || pathname.startsWith("/register");
+  const isLandingPage = pathname === "/";
   const isServePage = pathname.startsWith("/serve");
   const isApiRoute = pathname.startsWith("/api");
   const isPublicStatic =
@@ -20,9 +21,14 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // If on login page and already authenticated, redirect to /dashboard
+  // If on login/register page and already authenticated, redirect to /dashboard
   if (isAuthPage && isAuthenticated) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  // Landing page / welcome page is publicly accessible to everyone!
+  if (isLandingPage) {
+    return NextResponse.next();
   }
 
   // If on protected app route and not authenticated, redirect to /login

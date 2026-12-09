@@ -80,6 +80,7 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
     created_at = models.DateTimeField(default=tz_now)
     updated_at = models.DateTimeField(default=tz_now)
     deleted_at = models.DateTimeField(null=True, blank=True)
+    teacher = models.ForeignKey('self', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='teacher_id', related_name='students')
 
     objects = UserManager()
 
@@ -217,13 +218,18 @@ class UserRole(models.Model):
         unique_together = (('user', 'role', 'org_unit'),)
 
 class UserAvatar(models.Model):
-    user = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True, db_column='user_id', related_name='avatar')
+    id = models.BigAutoField(primary_key=True)
+    user = models.OneToOneField(User, on_delete=models.CASCADE, db_column='user_id', related_name='avatar')
     image_data = models.BinaryField(editable=False)
-    thumbnail_data = models.BinaryField(editable=False, null=True, blank=True)
+    thumb_data = models.BinaryField(editable=False, null=True, blank=True, db_column='thumb_data')
     mime_type = models.CharField(max_length=50, default='image/jpeg')
     file_size = models.IntegerField()
-    etag = models.CharField(max_length=64, null=True, blank=True)
     updated_at = models.DateTimeField(default=tz_now)
+
+    @property
+    def etag(self):
+        import hashlib
+        return f'"{hashlib.md5(bytes(self.image_data)).hexdigest()}"'
 
     class Meta:
         managed = False

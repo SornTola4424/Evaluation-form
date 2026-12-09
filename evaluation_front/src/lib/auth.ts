@@ -19,6 +19,9 @@ export interface UserProfile {
   is_staff: boolean;
   is_superuser: boolean;
   roles: string[];
+  department?: string;
+  position?: string;
+  manager?: { id: number; name: string; email: string } | null;
   avatar_url: string;
   date_joined: string;
   last_login: string | null;

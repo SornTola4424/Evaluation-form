@@ -20,21 +20,31 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({ username, password }),
     });
 
-    const data = await backendRes.json();
+    const rawText = await backendRes.text();
+    let data: Record<string, unknown> = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = { detail: rawText || "Unexpected response from authentication server" };
+    }
 
     if (!backendRes.ok) {
+      const errMsg =
+        typeof data?.error === "string"
+          ? data.error
+          : (data?.error as { message?: string } | undefined)?.message ||
+            (typeof data?.detail === "string" ? data.detail : null) ||
+            "Invalid login credentials";
       return NextResponse.json(
         {
           success: false,
-          error: data?.error || {
-            message: data?.detail || "Invalid login credentials",
-          },
+          error: { message: errMsg },
         },
         { status: backendRes.status }
       );
     }
 
-    const { access, refresh, user } = data;
+    const { access, refresh, user } = data as { access: string; refresh: string; user: unknown };
 
     const response = NextResponse.json({
       success: true,

@@ -1,18 +1,23 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
   Award, 
   Calendar, 
   ArrowRight, 
   CheckCircle2, 
   AlertCircle,
-  BarChart3
+  BarChart3,
+  Sparkles,
+  Loader2,
+  FileSpreadsheet
 } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLanguage } from "@/app/providers";
 
 interface ResultItem {
   id: number;
@@ -26,16 +31,21 @@ interface ResultItem {
   final_score: number | null;
   final_grade: string | null;
   color_hex: string;
+  response_count?: number;
   status: string;
   published_at: string | null;
   acknowledged_at: string | null;
 }
 
 export default function MyResultsPage() {
+  const queryClient = useQueryClient();
+  const { locale, t } = useLanguage();
+  const [isGenerating, setIsGenerating] = useState(false);
+
   const { data: results, isLoading, error } = useQuery<ResultItem[]>({
     queryKey: ["my-results"],
     queryFn: async () => {
-      const res = await fetch("/api/proxy/results/my/");
+      const res = await fetch("/api/proxy/v1/results/my/");
       if (!res.ok) {
         throw new Error("Failed to load results");
       }
@@ -43,16 +53,37 @@ export default function MyResultsPage() {
     },
   });
 
+  const handleGenerateMyResult = async () => {
+    setIsGenerating(true);
+    try {
+      const res = await fetch("/api/proxy/v1/results/my/generate/", { method: "POST" });
+      if (res.ok) {
+        toast.success("Appraisal results generated and published for your account!");
+        queryClient.invalidateQueries({ queryKey: ["my-results"] });
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || err.detail || "Failed to generate evaluation results");
+      }
+    } catch {
+      toast.error("Network error generating results");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="border-b border-slate-200 dark:border-slate-800 pb-5">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <Award className="h-7 w-7 text-blue-600 dark:text-blue-400" />
-          My Results & Feedback / លទ្ធផលការវាយតម្លៃរបស់ខ្ញុំ
+          {t("My Results & Feedback", "លទ្ធផលការវាយតម្លៃរបស់ខ្ញុំ")}
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Review your finalized performance scores, competency breakdown, and acknowledgment status.
+          {t(
+            "Review your finalized performance scores, competency breakdown, and acknowledgment status.",
+            "ពិនិត្យមើលពិន្ទុការវាយតម្លៃចុងក្រោយ ការវិភាគសមត្ថភាព និងស្ថានភាពទទួលស្គាល់របស់អ្នក។"
+          )}
         </p>
       </div>
 
@@ -85,11 +116,34 @@ export default function MyResultsPage() {
         <div className="rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 p-12 text-center bg-white/50 dark:bg-slate-900/50">
           <BarChart3 className="mx-auto h-12 w-12 text-slate-400 dark:text-slate-600" />
           <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-            No published results yet
+            No evaluation results yet
           </h3>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Your results will appear here once evaluation cycles are calculated and published by HR.
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            Your results will appear here automatically once respondents submit feedback through your evaluation forms or assigned reviews.
           </p>
+          <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link
+              href="/admin/forms"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs shadow-sm transition-all"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>{t("Create or Share Evaluation Form", "ចែករំលែកទម្រង់ការវាយតម្លៃ")}</span>
+            </Link>
+            <button
+              onClick={handleGenerateMyResult}
+              disabled={isGenerating}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+            >
+              {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              <span>{t("Sync & Refresh Results", "ធ្វើបច្ចុប្បន្នភាពលទ្ធផល")}</span>
+            </button>
+            <Link
+              href="/dashboard"
+              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              {t("Back to Dashboard", "ត្រឡប់ទៅផ្ទាំងគ្រប់គ្រង")}
+            </Link>
+          </div>
         </div>
       )}
 
@@ -121,17 +175,22 @@ export default function MyResultsPage() {
                   <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                     {item.cycle_name}
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5" />
-                    Published: {item.published_at ? new Date(item.published_at).toLocaleDateString() : "Pending"}
-                  </p>
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {item.published_at ? new Date(item.published_at).toLocaleDateString() : "Pending"}
+                    </span>
+                    <span className="font-medium bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
+                      {item.response_count ?? 1} responses
+                    </span>
+                  </div>
                 </div>
 
                 {/* Score & Grade Display Banner */}
                 <div className="flex items-center justify-between p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
                   <div>
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-                      Overall Score / ពិន្ទុសរុប
+                      {t("Overall Score", "ពិន្ទុសរុប")}
                     </span>
                     <span className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
                       {score} <span className="text-sm font-normal text-slate-400">/ 5.0</span>
@@ -140,7 +199,7 @@ export default function MyResultsPage() {
 
                   <div className="text-right">
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-                      Band / កម្រិត
+                      {t("Band", "កម្រិត")}
                     </span>
                     <span
                       className="inline-block px-3 py-1 rounded-lg text-white font-extrabold text-lg shadow-sm"
@@ -158,7 +217,7 @@ export default function MyResultsPage() {
                   href={`/my-results/${item.id}`}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm"
                 >
-                  <span>View Full Report / មើលរបាយការណ៍</span>
+                  <span>{t("View Full Report", "មើលរបាយការណ៍លម្អិត")}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>

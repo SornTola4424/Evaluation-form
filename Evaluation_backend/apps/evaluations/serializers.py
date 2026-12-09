@@ -20,10 +20,12 @@ from apps.accounts.models import User
 class EvaluationAssignmentListSerializer(serializers.ModelSerializer):
     cycle_name = serializers.CharField(source='cycle.name', read_only=True)
     cycle_code = serializers.CharField(source='cycle.code', read_only=True)
+    form_name = serializers.CharField(source='form.name', read_only=True)
     evaluatee_name = serializers.SerializerMethodField()
     evaluatee_email = serializers.CharField(source='evaluatee.email', read_only=True)
     evaluatee_department = serializers.CharField(source='evaluatee.department', read_only=True)
     evaluator_name = serializers.SerializerMethodField()
+    evaluator_user_type = serializers.CharField(source='evaluator.user_type', read_only=True)
     evaluation_id = serializers.SerializerMethodField()
     evaluation_status = serializers.SerializerMethodField()
 
@@ -34,12 +36,15 @@ class EvaluationAssignmentListSerializer(serializers.ModelSerializer):
             'cycle_id',
             'cycle_name',
             'cycle_code',
+            'form_id',
+            'form_name',
             'evaluatee_id',
             'evaluatee_name',
             'evaluatee_email',
             'evaluatee_department',
             'evaluator_id',
             'evaluator_name',
+            'evaluator_user_type',
             'relationship_type',
             'due_date',
             'status',

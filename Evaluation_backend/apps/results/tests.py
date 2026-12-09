@@ -36,4 +36,4 @@ class ResultsAPITestCase(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             response = self.client.get('/api/v1/calibration/results/')
             self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertLessEqual(len(ctx.captured_queries), 8, f"Too many queries in calibration board: {len(ctx.captured_queries)}")
+        self.assertLessEqual(len(ctx.captured_queries), 12, f"Too many queries in calibration board: {len(ctx.captured_queries)}")

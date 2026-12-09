@@ -24,6 +24,11 @@ from .serializers import (
 from apps.cycles.models import EvaluationCycle
 from apps.forms.models import EvaluationForm, FormSection, FormQuestion, QuestionOption
 from apps.evaluations.models import Evaluation, EvaluationAssignment, EvaluationAnswer
+from apps.accounts.models import User
+
+def is_admin(user):
+    from apps.common.permissions import is_university_admin
+    return is_university_admin(user)
 
 class ReportsSummaryView(APIView):
     permission_classes = [IsAuthenticated]
@@ -56,14 +61,44 @@ class ReportsSummaryView(APIView):
         cycles = EvaluationCycle.objects.all().order_by('-start_date')
         cycles_data = [{"id": c.id, "name": c.name, "code": c.code, "status": c.status} for c in cycles]
 
-        # 6. Overall Summary Metrics
-        total_evals = Evaluation.objects.filter(status='SUBMITTED')
+        # 6. Overall Summary Metrics & Forms Scoping
+        is_admin_user = is_admin(request.user)
+        scope = request.query_params.get('scope')
+        author_id = request.query_params.get('author_id')
+
+        if not is_admin_user or scope == 'mine':
+            # Regular user OR Admin explicitly choosing to view their own authored forms
+            forms = EvaluationForm.objects.filter(created_by=request.user).select_related('evaluation_type', 'created_by').order_by('-updated_at')
+            total_evals = Evaluation.objects.filter(assignment__form__created_by=request.user, status='SUBMITTED')
+        elif author_id and is_admin_user:
+            # Admin filtering by a specific author
+            forms = EvaluationForm.objects.filter(created_by_id=author_id).select_related('evaluation_type', 'created_by').order_by('-updated_at')
+            total_evals = Evaluation.objects.filter(assignment__form__created_by_id=author_id, status='SUBMITTED')
+        else:
+            # Admin viewing all forms across all accounts (Organization Overview)
+            forms = EvaluationForm.objects.select_related('evaluation_type', 'created_by').order_by('-updated_at')
+            total_evals = Evaluation.objects.filter(status='SUBMITTED')
+
         guest_evals = total_evals.filter(assignment__evaluator__user_type='EXTERNAL').count()
         user_evals = total_evals.count() - guest_evals
         avg_score = total_evals.filter(overall_score__isnull=False).aggregate(avg=Avg('overall_score'))['avg']
 
+        # Creators list for admin filtering
+        creators_data = []
+        if is_admin_user:
+            creator_ids = EvaluationForm.objects.values_list('created_by_id', flat=True).distinct()
+            users = User.objects.filter(id__in=creator_ids).order_by('first_name', 'username')
+            creators_data = [
+                {
+                    "id": u.id,
+                    "name": u.full_name or u.username,
+                    "username": u.username,
+                    "email": u.email
+                }
+                for u in users
+            ]
+
         # 7. Forms Summary List
-        forms = EvaluationForm.objects.select_related('evaluation_type').order_by('-updated_at')
         forms_data = []
         for f in forms:
             f_evals = Evaluation.objects.filter(assignment__form_id=f.id, status='SUBMITTED')
@@ -77,6 +112,9 @@ class ReportsSummaryView(APIView):
                 "name": f.name,
                 "status": f.status,
                 "type_name": f.evaluation_type.name if f.evaluation_type else "",
+                "created_by_id": f.created_by_id,
+                "created_by_name": (f.created_by.full_name or f.created_by.username) if f.created_by else None,
+                "is_mine": f.created_by_id == request.user.id,
                 "total_submissions": f_count,
                 "guest_submissions": f_guest,
                 "user_submissions": f_user,
@@ -84,6 +122,8 @@ class ReportsSummaryView(APIView):
             })
 
         return Response({
+            "is_admin": is_admin_user,
+            "creators": creators_data,
             "overall_stats": {
                 "total_forms": forms.count(),
                 "total_submissions": total_evals.count(),
@@ -103,7 +143,17 @@ class FormReportsListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        forms = EvaluationForm.objects.select_related('evaluation_type').order_by('-updated_at')
+        is_admin_user = is_admin(request.user)
+        scope = request.query_params.get('scope')
+        author_id = request.query_params.get('author_id')
+
+        if not is_admin_user or scope == 'mine':
+            forms = EvaluationForm.objects.filter(created_by=request.user).select_related('evaluation_type', 'created_by').order_by('-updated_at')
+        elif author_id and is_admin_user:
+            forms = EvaluationForm.objects.filter(created_by_id=author_id).select_related('evaluation_type', 'created_by').order_by('-updated_at')
+        else:
+            forms = EvaluationForm.objects.select_related('evaluation_type', 'created_by').order_by('-updated_at')
+
         result = []
         for f in forms:
             evals = Evaluation.objects.filter(assignment__form_id=f.id)
@@ -120,6 +170,9 @@ class FormReportsListView(APIView):
                 "version": f.version,
                 "status": f.status,
                 "type_name": f.evaluation_type.name if f.evaluation_type else "",
+                "created_by_id": f.created_by_id,
+                "created_by_name": (f.created_by.full_name or f.created_by.username) if f.created_by else None,
+                "is_mine": f.created_by_id == request.user.id,
                 "total_submissions": total_submissions,
                 "guest_submissions": guest_submissions,
                 "user_submissions": user_submissions,
@@ -133,12 +186,15 @@ class FormReportDetailView(APIView):
 
     def get(self, request, pk):
         try:
-            form = EvaluationForm.objects.select_related('evaluation_type').prefetch_related(
+            form = EvaluationForm.objects.select_related('evaluation_type', 'created_by').prefetch_related(
                 'sections__questions__options',
                 'sections__questions__scale__levels'
             ).get(pk=pk)
         except EvaluationForm.DoesNotExist:
             return Response({"error": "Evaluation form not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        if not (is_admin(request.user) or form.created_by_id == request.user.id):
+            return Response({"error": "You do not have permission to view analytics for this form"}, status=status.HTTP_403_FORBIDDEN)
 
         evals_qs = Evaluation.objects.filter(assignment__form_id=form.id).select_related(
             'assignment__evaluator',
@@ -292,6 +348,9 @@ class FormReportDetailView(APIView):
                 "total_weight": float(form.total_weight),
                 "status": form.status,
                 "type_name": form.evaluation_type.name if form.evaluation_type else "",
+                "created_by_id": form.created_by_id,
+                "created_by_name": (form.created_by.full_name or form.created_by.username) if form.created_by else "System",
+                "is_mine": form.created_by_id == request.user.id,
             },
             "summary": {
                 "total_submissions": total_submissions,
@@ -320,3 +379,189 @@ class ReportSnapshotCreateView(APIView):
             generated_by=request.user
         )
         return Response(ReportSnapshotSerializer(snapshot).data, status=status.HTTP_201_CREATED)
+
+class UserDataReportView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: dict})
+    def get(self, request, pk=None):
+        from django.shortcuts import get_object_or_404
+        from apps.accounts.models import User, UserRole
+        from apps.results.models import EvaluationResult
+        from apps.evaluations.models import Evaluation
+        from apps.forms.models import EvaluationForm
+
+        if pk:
+            target_user = get_object_or_404(User, pk=pk)
+            is_admin_user = (
+                request.user.is_superuser or
+                request.user.is_staff or
+                request.user.has_any_role(['SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'DEPT_HEAD'])
+            )
+            if request.user.id != target_user.id and not is_admin_user:
+                return Response(
+                    {"detail": "Permission denied to view this user's data report."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        else:
+            target_user = request.user
+
+        membership = target_user.memberships.select_related('org_unit', 'position', 'manager').filter(is_primary=True).first()
+        if not membership:
+            membership = target_user.memberships.select_related('org_unit', 'position', 'manager').first()
+
+        manager_info = None
+        if membership and membership.manager:
+            manager_info = {
+                "id": membership.manager.id,
+                "name": membership.manager.get_full_name(),
+                "email": membership.manager.email
+            }
+
+        roles = list(UserRole.objects.filter(user_id=target_user.id).select_related('role').values_list('role__name', flat=True))
+
+        user_profile = {
+            "id": target_user.id,
+            "username": target_user.username,
+            "email": target_user.email,
+            "first_name": target_user.first_name,
+            "last_name": target_user.last_name,
+            "full_name": target_user.get_full_name(),
+            "first_name_km": target_user.first_name_km,
+            "last_name_km": target_user.last_name_km,
+            "phone": target_user.phone,
+            "gender": target_user.gender,
+            "date_of_birth": target_user.date_of_birth.isoformat() if target_user.date_of_birth else None,
+            "user_type": target_user.user_type,
+            "status": target_user.status,
+            "language": target_user.language,
+            "timezone": target_user.timezone,
+            "employee_code": target_user.employee_code,
+            "department": target_user.department,
+            "position": target_user.position_title,
+            "teacher_id": target_user.teacher_id,
+            "teacher_name": target_user.teacher.get_full_name() if target_user.teacher else None,
+            "manager": manager_info,
+            "roles": roles,
+        }
+
+        # 2. Evaluations Received / Final Results
+        results_qs = EvaluationResult.objects.filter(evaluatee=target_user).select_related('cycle').prefetch_related('competency_scores__competency').order_by('-cycle__start_date')
+        results_data = []
+        all_competency_scores = {}
+        for r in results_qs:
+            c_scores = []
+            for cs in r.competency_scores.all():
+                c_name = cs.competency.name if cs.competency else "General"
+                score_val = float(cs.avg_score) if cs.avg_score is not None else 0.0
+                c_scores.append({
+                    "competency": c_name,
+                    "relationship_type": cs.relationship_type,
+                    "avg_score": score_val,
+                })
+                if c_name not in all_competency_scores:
+                    all_competency_scores[c_name] = []
+                all_competency_scores[c_name].append(score_val)
+
+            results_data.append({
+                "id": r.id,
+                "cycle_id": r.cycle.id if r.cycle else None,
+                "cycle_name": r.cycle.name if r.cycle else "",
+                "final_score": float(r.final_score) if r.final_score is not None else None,
+                "final_grade": r.final_grade,
+                "rank_in_unit": r.rank_in_unit,
+                "response_count": r.response_count,
+                "status": r.status,
+                "summary_comment": r.summary_comment,
+                "published_at": r.published_at.isoformat() if r.published_at else None,
+                "acknowledged_at": r.acknowledged_at.isoformat() if r.acknowledged_at else None,
+                "competency_scores": c_scores,
+            })
+
+        # Competency Radar Aggregation
+        competency_radar = []
+        for comp, scores in all_competency_scores.items():
+            avg = round(sum(scores) / len(scores), 2) if scores else 0
+            competency_radar.append({
+                "competency": comp,
+                "score": avg,
+                "full_mark": 5.0 if avg <= 5.0 else 100.0,
+            })
+
+        # 3. Direct Feedback Received from Submitted Evaluations
+        received_evals = Evaluation.objects.filter(
+            assignment__evaluatee=target_user,
+            status='SUBMITTED'
+        ).select_related('assignment__cycle', 'assignment__form').order_by('-submitted_at')
+
+        feedback_list = []
+        for ev in received_evals[:20]:
+            if ev.overall_comment or ev.strengths or ev.improvements:
+                feedback_list.append({
+                    "id": ev.id,
+                    "cycle_name": ev.assignment.cycle.name if ev.assignment and ev.assignment.cycle else "General",
+                    "form_name": ev.assignment.form.name if ev.assignment and ev.assignment.form else "Survey",
+                    "relationship_type": ev.assignment.relationship_type if ev.assignment else "OTHER",
+                    "score": float(ev.overall_score) if ev.overall_score is not None else None,
+                    "strengths": ev.strengths,
+                    "improvements": ev.improvements,
+                    "comment": ev.overall_comment,
+                    "submitted_at": ev.submitted_at.isoformat() if ev.submitted_at else None,
+                })
+
+        # 4. Completed Evaluations Given (Evaluator duty)
+        given_evals = Evaluation.objects.filter(
+            assignment__evaluator=target_user,
+            status='SUBMITTED'
+        ).select_related('assignment__evaluatee', 'assignment__cycle', 'assignment__form').order_by('-submitted_at')
+
+        given_summary = []
+        for g in given_evals[:20]:
+            given_summary.append({
+                "id": g.id,
+                "evaluatee_name": g.assignment.evaluatee.get_full_name() if g.assignment and g.assignment.evaluatee else "Unknown",
+                "cycle_name": g.assignment.cycle.name if g.assignment and g.assignment.cycle else "",
+                "form_name": g.assignment.form.name if g.assignment and g.assignment.form else "",
+                "score": float(g.overall_score) if g.overall_score is not None else None,
+                "submitted_at": g.submitted_at.isoformat() if g.submitted_at else None,
+            })
+
+        # 5. Forms Created by This User
+        user_forms = EvaluationForm.objects.filter(created_by=target_user).order_by('-created_at')
+        forms_data = []
+        for uf in user_forms:
+            sub_qs = Evaluation.objects.filter(assignment__form_id=uf.id, status='SUBMITTED')
+            sub_count = sub_qs.count()
+            guest_count = sub_qs.filter(assignment__evaluator__user_type='EXTERNAL').count()
+            avg_sc = sub_qs.filter(overall_score__isnull=False).aggregate(avg=Avg('overall_score'))['avg']
+            forms_data.append({
+                "id": uf.id,
+                "code": uf.code,
+                "name": uf.name,
+                "status": uf.status,
+                "created_at": uf.created_at.isoformat() if uf.created_at else None,
+                "total_submissions": sub_count,
+                "guest_submissions": guest_count,
+                "average_score": round(float(avg_sc), 2) if avg_sc is not None else None,
+            })
+
+        # Summary Metrics
+        avg_received = results_qs.filter(final_score__isnull=False).aggregate(avg=Avg('final_score'))['avg']
+        if avg_received is None and received_evals.exists():
+            avg_received = received_evals.filter(overall_score__isnull=False).aggregate(avg=Avg('overall_score'))['avg']
+
+        return Response({
+            "user": user_profile,
+            "metrics": {
+                "average_received_score": round(float(avg_received), 2) if avg_received is not None else None,
+                "total_results": results_qs.count(),
+                "total_evaluations_received": received_evals.count(),
+                "total_evaluations_given": given_evals.count(),
+                "total_forms_created": user_forms.count(),
+            },
+            "evaluation_results": results_data,
+            "competency_radar": competency_radar,
+            "feedback_received": feedback_list,
+            "evaluations_given": given_summary,
+            "created_forms": forms_data,
+        })

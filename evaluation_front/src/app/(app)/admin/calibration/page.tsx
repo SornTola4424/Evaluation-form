@@ -29,6 +29,7 @@ import {
   DialogDescription,
   DialogFooter
 } from "@/components/ui/dialog";
+import { useLanguage } from "@/app/providers";
 
 interface CalibrationResultItem {
   id: number;
@@ -75,6 +76,7 @@ interface CalibrationData {
 
 export default function CalibrationBoardPage() {
   const queryClient = useQueryClient();
+  const { locale, t } = useLanguage();
 
   const [selectedCycleId, setSelectedCycleId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -176,10 +178,13 @@ export default function CalibrationBoardPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <SlidersHorizontal className="h-7 w-7 text-blue-600 dark:text-blue-400" />
-            Calibration Board / ក្រុមប្រឹក្សាកែតម្រូវពិន្ទុ
+            {t("Calibration Board", "ក្រុមប្រឹក្សាកែតម្រូវពិន្ទុ")}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Review and normalize evaluation score distributions across organizational units.
+            {t(
+              "Review and normalize evaluation score distributions across organizational units.",
+              "ពិនិត្យ និងកែសម្រួលការបែងចែកពិន្ទុវាយតម្លៃឱ្យមានតុល្យភាពទូទាំងអង្គភាព។"
+            )}
           </p>
         </div>
 
@@ -414,9 +419,12 @@ export default function CalibrationBoardPage() {
         {activeItem && (
           <>
             <DialogHeader>
-              <DialogTitle>Adjust Score / កែសម្រួលពិន្ទុវាយតម្លៃ</DialogTitle>
+              <DialogTitle>{t("Adjust Score", "កែសម្រួលពិន្ទុវាយតម្លៃ")}</DialogTitle>
               <DialogDescription>
-                Calibrate employee score through Oracle PKG_EVALUATION.apply_calibration procedure.
+                {t(
+                  "Calibrate employee score through Oracle PKG_EVALUATION.apply_calibration procedure.",
+                  "កែសម្រួលពិន្ទុបុគ្គលិកតាមរយៈ Oracle PKG_EVALUATION.apply_calibration procedure។"
+                )}
               </DialogDescription>
             </DialogHeader>
 
@@ -473,7 +481,7 @@ export default function CalibrationBoardPage() {
               <div className="space-y-1.5 pt-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    Mandatory Calibration Reason / មូលហេតុកែសម្រួល (required): *
+                    {t("Mandatory Calibration Reason (required): *", "មូលហេតុកែសម្រួលពិន្ទុ (ចាំបាច់): *")}
                   </label>
                   <span className={`text-[11px] font-semibold ${
                     reason.trim().length >= 5 ? "text-emerald-600" : "text-rose-500"

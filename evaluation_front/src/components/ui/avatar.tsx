@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 
@@ -9,10 +9,15 @@ interface UserAvatarProps {
   name?: string;
   className?: string;
   size?: number;
+  timestamp?: number;
 }
 
-export function UserAvatar({ userId, name = "U", className, size = 36 }: UserAvatarProps) {
+export function UserAvatar({ userId, name = "U", className, size = 36, timestamp }: UserAvatarProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [userId, timestamp]);
 
   // Compute initials (up to 2 chars)
   const initials = name
@@ -23,7 +28,10 @@ export function UserAvatar({ userId, name = "U", className, size = 36 }: UserAva
     .join("")
     .toUpperCase() || "U";
 
-  const avatarUrl = userId ? `/api/v1/users/${userId}/avatar` : null;
+  // Route through /api/proxy/v1/users/{userId}/avatar to leverage the Next.js auth & proxy to Oracle BLOB
+  const avatarUrl = userId
+    ? `/api/proxy/v1/users/${userId}/avatar${timestamp ? `?t=${timestamp}` : ""}`
+    : null;
 
   return (
     <div
@@ -36,6 +44,7 @@ export function UserAvatar({ userId, name = "U", className, size = 36 }: UserAva
     >
       {avatarUrl && !hasError ? (
         <Image
+          key={avatarUrl}
           src={avatarUrl}
           alt={name}
           width={size}

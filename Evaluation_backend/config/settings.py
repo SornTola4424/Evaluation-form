@@ -47,7 +47,6 @@ INSTALLED_APPS = [
     'apps.cycles.apps.CyclesConfig',
     'apps.evaluations.apps.EvaluationsConfig',
     'apps.results.apps.ResultsConfig',
-    'apps.goals.apps.GoalsConfig',
     'apps.notifications.apps.NotificationsConfig',
     'apps.reports.apps.ReportsConfig',
     'apps.audit.apps.AuditConfig',

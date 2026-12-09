@@ -17,7 +17,9 @@ import {
   TrendingUp,
   User,
   Info,
-  Loader2
+  Loader2,
+  MessageSquare,
+  BarChart3
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -27,6 +29,11 @@ import {
   PolarAngleAxis,
   PolarRadiusAxis,
   Radar,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
   Tooltip
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +45,7 @@ import {
   DialogDescription,
   DialogFooter
 } from "@/components/ui/dialog";
+import { useLanguage } from "@/app/providers";
 
 interface RadarItem {
   subject: string;
@@ -57,6 +65,20 @@ interface CompetencyScoreItem {
   relationship_type: string;
   avg_score: number;
   response_count: number;
+}
+
+interface AnswerAnalysisItem {
+  question_id: number;
+  question_text: string;
+  question_text_km?: string | null;
+  question_type: string;
+  section_title: string;
+  competency_name?: string | null;
+  response_count: number;
+  na_count: number;
+  avg_score: number | null;
+  distribution: Array<{ label: string; count: number }>;
+  text_responses: string[];
 }
 
 interface ResultDetail {
@@ -91,6 +113,7 @@ interface ResultDetail {
     color_hex: string;
   };
   radar_data: RadarItem[];
+  answer_analysis?: AnswerAnalysisItem[];
   competency_scores: CompetencyScoreItem[];
   is_anonymous: boolean;
   is_masked: boolean;
@@ -103,6 +126,7 @@ interface ResultDetail {
 export default function ResultDetailPage() {
   const { id } = useParams() as { id: string };
   const queryClient = useQueryClient();
+  const { locale, t } = useLanguage();
 
   const [ackDialogOpen, setAckDialogOpen] = useState(false);
   const [ackComment, setAckComment] = useState("");
@@ -235,7 +259,7 @@ export default function ResultDetailPage() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition-colors shadow-sm"
             >
               <FileQuestion className="h-3.5 w-3.5" />
-              Appeal Result / ប្តឹងតវ៉ា
+              {t("Appeal Result", "ប្តឹងតវ៉ា")}
             </button>
           )}
 
@@ -247,7 +271,7 @@ export default function ResultDetailPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-colors shadow-sm"
             >
               <UserCheck className="h-3.5 w-3.5" />
-              Acknowledge Result / ទទួលស្គាល់លទ្ធផល
+              {t("Acknowledge Result", "ទទួលស្គាល់លទ្ធផល")}
             </button>
           )}
 
@@ -301,7 +325,7 @@ export default function ResultDetailPage() {
           <div className="flex items-center gap-6 p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shrink-0">
             <div>
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                Final Score / ពិន្ទុចុងក្រោយ
+                {t("Final Score", "ពិន្ទុចុងក្រោយ")}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-4xl font-black text-slate-900 dark:text-slate-100">
@@ -340,10 +364,13 @@ export default function ResultDetailPage() {
           <ShieldAlert className="h-6 w-6 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div>
             <h4 className="font-bold text-sm">
-              Anonymity Protection Active / ការការពារអនាមិកភាព
+              {t("Anonymity Protection Active", "ការការពារអនាមិកភាព")}
             </h4>
             <p className="text-xs mt-1 leading-relaxed opacity-90">
-              {result.mask_reason || "Not enough data to display peer/manager breakdown (requires at least 3 responses). Individual evaluator scores are masked to protect participant confidentiality."}
+              {result.mask_reason || t(
+                "Not enough data to display peer/manager breakdown (requires at least 3 responses). Individual evaluator scores are masked to protect participant confidentiality.",
+                "ទិន្នន័យមិនទាន់គ្រប់គ្រាន់ដើម្បីបង្ហាញការវិភាគមិត្តរួមការងារ/អ្នកគ្រប់គ្រង (ទាមទារយ៉ាងតិច ៣ ចម្លើយ)។ ពិន្ទុបុគ្គលត្រូវបានលាក់ដើម្បីការពារការសម្ងាត់។"
+              )}
             </p>
           </div>
         </div>
@@ -356,15 +383,18 @@ export default function ResultDetailPage() {
           <div>
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <TrendingUp className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-              Competency Radar Analysis / ក្រាហ្វិកវិភាគសមត្ថភាព
+              {t("Competency Radar Analysis", "ក្រាហ្វិកវិភាគសមត្ថភាព")}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Visualizes performance benchmarks across key organizational competencies.
+              {t(
+                "Visualizes performance benchmarks across key organizational competencies.",
+                "បង្ហាញស្តង់ដារការអនុវត្តការងារតាមជំនាញ និងសមត្ថភាពគន្លឹះក្នុងអង្គភាព។"
+              )}
             </p>
           </div>
 
           <div className="w-full h-80 my-4 flex items-center justify-center">
-            {result.radar_data && result.radar_data.length > 0 ? (
+            {result.radar_data && result.radar_data.length >= 3 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={result.radar_data}>
                   <PolarGrid stroke="#94a3b8" strokeDasharray="3 3" opacity={0.3} />
@@ -409,6 +439,49 @@ export default function ResultDetailPage() {
                   />
                 </RadarChart>
               </ResponsiveContainer>
+            ) : (result.radar_data && result.radar_data.length > 0) || (result.answer_analysis && result.answer_analysis.some((a) => a.avg_score !== null)) ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={
+                    result.answer_analysis && result.answer_analysis.some((a) => a.avg_score !== null)
+                      ? result.answer_analysis
+                          .filter((a) => a.avg_score !== null)
+                          .map((a, idx) => ({
+                            subject: a.competency_name || `Q${idx + 1}`,
+                            question: a.question_text,
+                            score: a.avg_score || 0,
+                          }))
+                      : (result.radar_data || []).map((r) => ({
+                          subject: r.subject,
+                          question: r.subject_km,
+                          score: r.score,
+                        }))
+                  }
+                  margin={{ top: 10, right: 20, left: 0, bottom: 10 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                  <XAxis dataKey="subject" tick={{ fill: "#64748b", fontSize: 12, fontWeight: 600 }} />
+                  <YAxis domain={[0, 5]} tick={{ fill: "#94a3b8", fontSize: 11 }} />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const d = payload[0].payload as { subject: string; question?: string; score: number };
+                        return (
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-3 shadow-lg text-xs max-w-xs">
+                            <p className="font-bold text-slate-900 dark:text-slate-100">{d.subject}</p>
+                            {d.question && <p className="text-slate-500 mt-0.5 line-clamp-2">{d.question}</p>}
+                            <p className="mt-1 font-semibold text-blue-600 dark:text-blue-400">
+                              Avg Score: {Number(d.score).toFixed(2)} / 5.00
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                  <Bar dataKey="score" fill={gradeColor} radius={[8, 8, 0, 0]} maxBarSize={56} />
+                </BarChart>
+              </ResponsiveContainer>
             ) : (
               <div className="text-center text-slate-400 text-sm">
                 No competency scores recorded for this evaluation.
@@ -435,7 +508,7 @@ export default function ResultDetailPage() {
         <div className="lg:col-span-5 space-y-6">
           <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-4">
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Evaluator Breakdown / ប្រភពពិន្ទុ
+              {t("Evaluator Breakdown", "ប្រភពពិន្ទុ")}
             </h3>
 
             <div className="space-y-3">
@@ -529,12 +602,128 @@ export default function ResultDetailPage() {
         </div>
       </div>
 
+      {/* QUESTION & ANSWER ANALYSIS */}
+      {result.answer_analysis && result.answer_analysis.length > 0 && (
+        <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <BarChart3 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                {t("Answer Analysis by Question", "ការវិភាគចម្លើយតាមសំណួរ")}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {t(
+                  "Aggregated scores, rating distributions, and written feedback from submitted evaluations.",
+                  "ពិន្ទុមធ្យម ការចែកចាយចម្លើយ និងមតិយោបល់ពីការវាយតម្លៃដែលបានដាក់ស្នើ។"
+                )}
+              </p>
+            </div>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+              {result.answer_analysis.length} {t("Questions", "សំណួរ")}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {result.answer_analysis.map((qa, idx) => {
+              const pct = qa.avg_score !== null ? Math.min(100, Math.round((qa.avg_score / 5) * 100)) : 0;
+              return (
+                <div
+                  key={qa.question_id}
+                  className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                          Q{idx + 1}
+                        </span>
+                        {qa.section_title && (
+                          <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium">
+                            {qa.section_title}
+                          </span>
+                        )}
+                        {qa.competency_name && (
+                          <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold">
+                            {qa.competency_name}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {qa.question_text}
+                      </p>
+                    </div>
+
+                    {qa.avg_score !== null && (
+                      <div className="text-right shrink-0">
+                        <span className="text-lg font-extrabold tabular-nums text-slate-900 dark:text-white">
+                          {qa.avg_score.toFixed(2)}
+                        </span>
+                        <span className="text-xs text-slate-400"> / 5</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {qa.avg_score !== null && (
+                    <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pct}%`, backgroundColor: gradeColor }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span>
+                      {qa.response_count} {t("responses", "ចម្លើយ")}
+                      {qa.na_count > 0 ? ` (${qa.na_count} N/A)` : ""}
+                    </span>
+
+                    {qa.distribution.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {qa.distribution.map((d) => (
+                          <span
+                            key={d.label}
+                            className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 tabular-nums"
+                          >
+                            {d.label}: <strong>{d.count}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {qa.text_responses.length > 0 && (
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                        <MessageSquare className="w-3 h-3" />
+                        {t("Written Responses", "មតិយោបល់ជាអក្សរ")}
+                      </p>
+                      {qa.text_responses.map((txt, tIdx) => (
+                        <p
+                          key={tIdx}
+                          className="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-3 py-2 rounded-xl border border-slate-200/70 dark:border-slate-800"
+                        >
+                          &ldquo;{txt}&rdquo;
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* ACKNOWLEDGE MODAL DIALOG */}
       <Dialog open={ackDialogOpen} onOpenChange={setAckDialogOpen}>
         <DialogHeader>
-          <DialogTitle>Acknowledge Evaluation Result / ទទួលស្គាល់លទ្ធផល</DialogTitle>
+          <DialogTitle>{t("Acknowledge Evaluation Result", "ទទួលស្គាល់លទ្ធផល")}</DialogTitle>
           <DialogDescription>
-            By acknowledging this evaluation, you confirm that you have reviewed your finalized scores and competencies. You may include an optional closing comment.
+            {t(
+              "By acknowledging this evaluation, you confirm that you have reviewed your finalized scores and competencies. You may include an optional closing comment.",
+              "តាមរយៈការទទួលស្គាល់ការវាយតម្លៃនេះ អ្នកបញ្ជាក់ថាអ្នកបានពិនិត្យមើលពិន្ទុចុងក្រោយ និងសមត្ថភាពរួចរាល់ហើយ។"
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -574,9 +763,12 @@ export default function ResultDetailPage() {
       {/* APPEAL MODAL DIALOG */}
       <Dialog open={appealDialogOpen} onOpenChange={setAppealDialogOpen}>
         <DialogHeader>
-          <DialogTitle>File Evaluation Appeal / ប្តឹងតវ៉ាលទ្ធផលការវាយតម្លៃ</DialogTitle>
+          <DialogTitle>{t("File Evaluation Appeal", "ប្តឹងតវ៉ាលទ្ធផលការវាយតម្លៃ")}</DialogTitle>
           <DialogDescription>
-            If you believe your evaluation contains objective errors or procedural irregularities, please provide a comprehensive explanation below. Appeals are reviewed by HR Administration.
+            {t(
+              "If you believe your evaluation contains objective errors or procedural irregularities, please provide a comprehensive explanation below. Appeals are reviewed by HR Administration.",
+              "ប្រសិនបើអ្នកយល់ឃើញថាការវាយតម្លៃមានកំហុសឆ្គង ឬភាពមិនប្រក្រតី សូមផ្តល់ការពន្យល់លម្អិតខាងក្រោម។ ពាក្យបណ្តឹងនឹងត្រូវពិនិត្យដោយរដ្ឋបាលធនធានមនុស្ស។"
+            )}
           </DialogDescription>
         </DialogHeader>
 

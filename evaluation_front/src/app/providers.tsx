@@ -3,6 +3,9 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UserProfile } from "@/lib/auth";
+import { LanguageProvider, useLanguage } from "./language-provider";
+
+export { useLanguage };
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -36,8 +39,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 60 * 1000,
-        refetchOnWindowFocus: false,
+        staleTime: 5 * 1000, // Data fresh for 5 seconds
+        refetchOnWindowFocus: true, // Auto-refresh when tab gains focus
+        refetchOnReconnect: true,
+        refetchInterval: 15 * 1000, // Background poll every 15s for live updates
       },
     },
   }));
@@ -85,11 +90,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeContext.Provider value={{ theme, toggleTheme }}>
-        <AuthContext.Provider value={{ user, isLoading, refreshUser, setUser }}>
-          {children}
-        </AuthContext.Provider>
-      </ThemeContext.Provider>
+      <LanguageProvider>
+        <ThemeContext.Provider value={{ theme, toggleTheme }}>
+          <AuthContext.Provider value={{ user, isLoading, refreshUser, setUser }}>
+            {children}
+          </AuthContext.Provider>
+        </ThemeContext.Provider>
+      </LanguageProvider>
     </QueryClientProvider>
   );
 }

@@ -74,8 +74,9 @@ class WorkflowStep(models.Model, OracleEmptyStringCleanMixin):
     cycle = models.ForeignKey('cycles.EvaluationCycle', on_delete=models.DO_NOTHING, db_column='cycle_id')
     step_order = models.IntegerField()
     step_name = models.CharField(max_length=100)
-    role_required = models.ForeignKey('accounts.Role', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='role_required_id')
-    is_blocking = models.BooleanField(default=True)
+    approver_type = models.CharField(max_length=20, default='ROLE')
+    approver_role = models.ForeignKey('accounts.Role', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='approver_role_id')
+    approver_user = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='approver_user_id')
 
     class Meta:
         managed = False
@@ -85,10 +86,14 @@ class ResultApproval(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     result = models.ForeignKey(EvaluationResult, on_delete=models.DO_NOTHING, db_column='result_id', related_name='approvals')
     step = models.ForeignKey(WorkflowStep, on_delete=models.DO_NOTHING, db_column='step_id')
-    approver = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='approver_id')
-    action = models.CharField(max_length=20)
-    comment_text = models.TextField(null=True, blank=True)
-    action_at = models.DateTimeField(default=timezone.now)
+    approver = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='approver_id')
+    decision = models.CharField(max_length=20, default='PENDING')
+    comment_text = models.CharField(max_length=1000, null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def action(self):
+        return self.decision
 
     class Meta:
         managed = False

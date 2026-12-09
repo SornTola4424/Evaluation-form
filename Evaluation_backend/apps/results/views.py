@@ -15,7 +15,11 @@ from .models import (
     Appeal,
     ResultStatus
 )
-from apps.cycles.models import EvaluationCycle
+from apps.cycles.models import EvaluationCycle, EvaluationType
+from apps.organization.models import OrgUnit, Position, UserOrgMembership
+from apps.forms.models import EvaluationForm, RatingScale, Competency
+from apps.evaluations.models import EvaluationAssignment, Evaluation, AssignmentStatus, EvaluationStatus
+from apps.accounts.models import User
 from .serializers import (
     EvaluationResultListSerializer,
     EvaluationResultDetailSerializer,
@@ -24,6 +28,7 @@ from .serializers import (
     AppealCreateSerializer,
     AcknowledgeRequestSerializer
 )
+from .services import sync_user_evaluation_results
 from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
 
 class MyResultsListView(APIView):
@@ -31,6 +36,9 @@ class MyResultsListView(APIView):
 
     @extend_schema(responses={200: EvaluationResultListSerializer(many=True)})
     def get(self, request):
+        # Dynamically sync real results from actual submitted evaluations in Reports & Response Analytics
+        sync_user_evaluation_results(request.user)
+
         qs = EvaluationResult.objects.filter(evaluatee=request.user)
         cycle_id = request.query_params.get('cycle_id')
         if cycle_id:
@@ -45,11 +53,34 @@ class MyResultsListView(APIView):
         return Response(serializer.data)
 
 
+class GenerateMyResultView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: EvaluationResultDetailSerializer})
+    def post(self, request):
+        user = request.user
+        # Dynamically sync real results from actual submitted evaluations
+        sync_user_evaluation_results(user)
+
+        res = EvaluationResult.objects.filter(evaluatee=user).order_by('-id').first()
+        if not res:
+            return Response(
+                {"error": "No evaluation responses have been submitted for your account or forms yet. Share your live form link with respondents to gather feedback!"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        serializer = EvaluationResultDetailSerializer(res, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
 class ResultDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(responses={200: EvaluationResultDetailSerializer})
     def get(self, request, pk):
+        # Sync real data for the evaluatee if viewing their own result
+        sync_user_evaluation_results(request.user)
+
         try:
             result = EvaluationResult.objects.select_related(
                 'cycle',
@@ -62,10 +93,15 @@ class ResultDetailView(APIView):
         except EvaluationResult.DoesNotExist:
             raise NotFound("Evaluation result not found")
 
-        # Permission check: Evaluatee, Manager, HR, or Superuser
+        # Permission check: Evaluatee, Teacher viewing own Student result, or Admin
+        from apps.common.permissions import is_university_admin, is_university_teacher
+        is_own_student = UserOrgMembership.objects.filter(manager=request.user, user_id=result.evaluatee_id).exists()
+        is_teacher_student = is_university_teacher(request.user) and (
+            result.evaluatee.teacher_id == request.user.id or is_own_student
+        )
         if (result.evaluatee_id != request.user.id and 
-            not request.user.is_staff and 
-            not request.user.is_superuser):
+            not is_teacher_student and
+            not is_university_admin(request.user)):
             raise PermissionDenied("You do not have permission to view this result")
 
         serializer = EvaluationResultDetailSerializer(result, context={'request': request})
@@ -90,7 +126,6 @@ class AcknowledgeResultView(APIView):
         comment = serializer.validated_data.get('comment')
 
         now = timezone.now()
-        result.status = ResultStatus.ACKNOWLEDGED
         result.acknowledged_at = now
         if comment:
             result.summary_comment = comment
@@ -262,9 +297,17 @@ class TeamResultsListView(APIView):
     def get(self, request):
         user = request.user
         from apps.organization.models import UserOrgMembership
+        from apps.common.permissions import is_university_admin, is_university_teacher
         from django.db import models
-        if user.is_superuser or user.is_staff:
-            qs = EvaluationResult.objects.all()
+        if is_university_admin(user):
+            # Admin sees all Teacher reports/results
+            qs = EvaluationResult.objects.filter(evaluatee__user_type='TEACHER')
+        elif is_university_teacher(user):
+            # Teacher sees only their own students' results
+            subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
+            qs = EvaluationResult.objects.filter(
+                models.Q(evaluatee__teacher=user) | models.Q(evaluatee_id__in=subordinate_ids)
+            ).distinct()
         else:
             subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
             qs = EvaluationResult.objects.filter(models.Q(evaluatee_id__in=subordinate_ids) | models.Q(evaluatee=user))
@@ -294,7 +337,7 @@ class ApproveResultView(APIView):
                 cycle=result.cycle,
                 step_order=1,
                 step_name="Manager Review",
-                is_blocking=True
+                approver_type='DIRECT_MANAGER'
             )
 
         comment = request.data.get('comment', 'Approved by manager')
@@ -305,9 +348,9 @@ class ApproveResultView(APIView):
                 result=result,
                 step=step,
                 approver=request.user,
-                action='APPROVED',
+                decision='APPROVED',
                 comment_text=comment,
-                action_at=now
+                decided_at=now
             )
             result.status = ResultStatus.APPROVED
             result.updated_at = now
