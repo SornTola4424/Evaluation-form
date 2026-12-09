@@ -26,11 +26,8 @@ from apps.evaluations.models import EvaluationAssignment
 from apps.results.models import EvaluationResult
 
 def is_admin(user):
-    if user.is_staff or user.is_superuser:
-        return True
-    if hasattr(user, 'has_any_role') and user.has_any_role(['SUPER_ADMIN', 'HR_ADMIN']):
-        return True
-    return False
+    from apps.common.permissions import is_university_admin
+    return is_university_admin(user)
 
 class EvaluationCycleListCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -187,6 +184,28 @@ class CyclePublishResultsView(APIView):
         return Response({
             "success": True,
             "message": f"Results for cycle {cycle.name} have been published successfully.",
+            "cycle_status": cycle.status
+        })
+
+class CycleCloseView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not is_admin(request.user):
+            raise PermissionDenied("Only administrators can close evaluation cycles")
+
+        try:
+            cycle = EvaluationCycle.objects.get(pk=pk)
+        except EvaluationCycle.DoesNotExist:
+            raise NotFound("Cycle not found")
+
+        cycle.status = CycleStatus.CLOSED
+        cycle.updated_at = timezone.now()
+        cycle.save(update_fields=['status', 'updated_at'])
+
+        return Response({
+            "success": True,
+            "message": f"Cycle {cycle.name} has been closed/archived successfully.",
             "cycle_status": cycle.status
         })
 

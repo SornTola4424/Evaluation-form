@@ -135,7 +135,7 @@ export default function EvaluationRunnerPage() {
   const { data: evaluation, isLoading, error } = useQuery<EvaluationData>({
     queryKey: ["evaluation", id],
     queryFn: async () => {
-      const res = await fetch(`/api/proxy/evaluations/${id}/`);
+      const res = await fetch(`/api/proxy/v1/evaluations/${id}/`);
       if (!res.ok) {
         throw new Error("Failed to load evaluation runner");
       }
@@ -183,7 +183,7 @@ export default function EvaluationRunnerPage() {
       improvements: string;
     }) => {
       setSaveStatus("SAVING");
-      const res = await fetch(`/api/proxy/evaluations/${id}/answers/`, {
+      const res = await fetch(`/api/proxy/v1/evaluations/${id}/answers/`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -247,7 +247,7 @@ export default function EvaluationRunnerPage() {
         is_not_applicable: ans.is_not_applicable,
       }));
 
-      const res = await fetch(`/api/proxy/evaluations/${id}/submit/`, {
+      const res = await fetch(`/api/proxy/v1/evaluations/${id}/submit/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -353,10 +353,38 @@ export default function EvaluationRunnerPage() {
           <ArrowLeft className="h-4 w-4" />
           Back to Evaluations
         </Link>
-        <Badge variant={isReadOnly ? "success" : "default"}>
-          {isReadOnly ? "Submitted & Locked" : "Draft In Progress"}
+        <Badge variant={evaluation?.status === "SUBMITTED" ? "success" : evaluation?.status === "RETURNED" ? "destructive" : "default"}>
+          {evaluation?.status === "SUBMITTED" ? "Submitted & Locked" : evaluation?.status === "RETURNED" ? "Revision Requested" : "Draft In Progress"}
         </Badge>
       </div>
+
+      {/* Revision Requested Notice */}
+      {evaluation?.status === "RETURNED" && (
+        <div className="rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900/60 p-4 flex items-start gap-3 shadow-xs">
+          <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <div className="text-xs">
+            <h4 className="font-bold text-rose-900 dark:text-rose-200">Revision Requested by Manager</h4>
+            <p className="text-rose-800 dark:text-rose-300 mt-1">
+              {evaluation.improvements || "Please review manager feedback, adjust your ratings or comments, and resubmit."}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Submitted Notice */}
+      {evaluation?.status === "SUBMITTED" && (
+        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-900/60 p-4 flex items-start justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3 text-xs">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-bold text-emerald-900 dark:text-emerald-200">Evaluation Submitted to Scoring Engine</h4>
+              <p className="text-emerald-800 dark:text-emerald-300 mt-0.5">
+                Calculated Overall Score: <strong className="font-mono text-sm">{evaluation.overall_score || "N/A"}</strong>. Form is read-only pending manager approval and calibration.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* STICKY HEADER */}
       <div className="sticky top-16 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-y border-slate-200 dark:border-slate-800 shadow-sm transition-all">

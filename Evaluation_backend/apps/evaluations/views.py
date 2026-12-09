@@ -22,6 +22,7 @@ from .serializers import (
 from .services.oracle_procs import OracleEvaluationProcs
 
 from apps.organization.models import UserOrgMembership
+from apps.common.permissions import is_university_admin, is_university_teacher
 from django.db import models
 
 class TeamEvaluationsListView(APIView):
@@ -30,8 +31,15 @@ class TeamEvaluationsListView(APIView):
     @extend_schema(responses={200: EvaluationAssignmentListSerializer(many=True)})
     def get(self, request):
         user = request.user
-        if user.is_superuser or user.is_staff:
-            qs = EvaluationAssignment.objects.all()
+        if is_university_admin(user):
+            # Admin sees all Teacher evaluations
+            qs = EvaluationAssignment.objects.filter(evaluatee__user_type='TEACHER')
+        elif is_university_teacher(user):
+            # Teacher sees only their own students' evaluations
+            subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
+            qs = EvaluationAssignment.objects.filter(
+                models.Q(evaluatee__teacher=user) | models.Q(evaluatee_id__in=subordinate_ids)
+            ).distinct()
         else:
             subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
             qs = EvaluationAssignment.objects.filter(
@@ -61,7 +69,13 @@ class MyEvaluationsListView(APIView):
 
     @extend_schema(responses={200: EvaluationAssignmentListSerializer(many=True)})
     def get(self, request):
-        qs = EvaluationAssignment.objects.filter(evaluator=request.user)
+        qs = EvaluationAssignment.objects.filter(
+            models.Q(evaluator=request.user) |
+            (
+                models.Q(form__created_by=request.user) &
+                (models.Q(status=AssignmentStatus.SUBMITTED) | models.Q(evaluation__status=EvaluationStatus.SUBMITTED))
+            )
+        ).distinct()
         cycle_id = request.query_params.get('cycle_id')
         if cycle_id:
             qs = qs.filter(cycle_id=cycle_id)
@@ -96,7 +110,37 @@ class EvaluationDetailView(APIView):
 
     @extend_schema(responses={200: EvaluationDetailSerializer})
     def get(self, request, pk):
-        try:
+        base_qs = Evaluation.objects.select_related(
+            'assignment__cycle',
+            'assignment__form',
+            'assignment__evaluatee',
+            'assignment__evaluator'
+        ).prefetch_related(
+            'assignment__evaluatee__memberships__org_unit',
+            'assignment__form__sections__questions__scale__levels',
+            'assignment__form__sections__questions__options',
+            'assignment__form__sections__questions__competency',
+            'answers'
+        )
+        evaluation = base_qs.filter(pk=pk).first() or base_qs.filter(assignment_id=pk).first()
+
+        if not evaluation:
+            asg = EvaluationAssignment.objects.select_related('cycle', 'form', 'evaluatee', 'evaluator').filter(pk=pk).first()
+            if not asg:
+                raise NotFound("Evaluation not found")
+            
+            is_subordinate = UserOrgMembership.objects.filter(manager=request.user, user_id=asg.evaluatee_id).exists()
+            if (asg.evaluator_id != request.user.id and 
+                not is_subordinate and 
+                not request.user.is_staff and 
+                not request.user.is_superuser):
+                raise PermissionDenied("You do not have permission to view this evaluation")
+
+            evaluation = Evaluation.objects.create(
+                assignment=asg,
+                status=EvaluationStatus.DRAFT,
+                started_at=timezone.now()
+            )
             evaluation = Evaluation.objects.select_related(
                 'assignment__cycle',
                 'assignment__form',
@@ -108,17 +152,90 @@ class EvaluationDetailView(APIView):
                 'assignment__form__sections__questions__options',
                 'assignment__form__sections__questions__competency',
                 'answers'
-            ).get(pk=pk)
-        except Evaluation.DoesNotExist:
-            raise NotFound("Evaluation not found")
+            ).get(pk=evaluation.pk)
 
-        # Permission check
+        # Permission check: evaluator, form creator (for submitted responses), evaluatee's manager, staff, or superuser
         asg = evaluation.assignment
-        if asg.evaluator_id != request.user.id and not request.user.is_superuser:
+        is_subordinate = UserOrgMembership.objects.filter(manager=request.user, user_id=asg.evaluatee_id).exists()
+        is_form_owner_submitted = (
+            asg.form.created_by_id == request.user.id and
+            (asg.status == AssignmentStatus.SUBMITTED or evaluation.status == EvaluationStatus.SUBMITTED)
+        )
+        is_teacher_viewing_student = is_university_teacher(request.user) and (
+            asg.evaluatee.teacher_id == request.user.id or is_subordinate
+        )
+        if (asg.evaluator_id != request.user.id and 
+            not is_form_owner_submitted and
+            not is_teacher_viewing_student and
+            not is_subordinate and 
+            not is_university_admin(request.user)):
             raise PermissionDenied("You do not have permission to view this evaluation")
 
         serializer = EvaluationDetailSerializer(evaluation)
         return Response(serializer.data)
+
+
+class EvaluationRequestRevisionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            evaluation = Evaluation.objects.select_related('assignment__evaluatee', 'assignment__evaluator').get(pk=pk)
+        except Evaluation.DoesNotExist:
+            raise NotFound("Evaluation not found")
+
+        asg = evaluation.assignment
+        is_manager = UserOrgMembership.objects.filter(manager=request.user, user_id=asg.evaluatee_id).exists()
+        if not (is_manager or request.user.is_staff or request.user.is_superuser):
+            raise PermissionDenied("Only the manager or administrator can request revisions")
+
+        if evaluation.status != EvaluationStatus.SUBMITTED:
+            return Response(
+                {"detail": "Only submitted evaluations can be returned for revision."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        reason = request.data.get('reason', '').strip()
+        if len(reason) < 5:
+            return Response(
+                {"detail": "Please provide a valid feedback reason (minimum 5 characters)."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        now = timezone.now()
+        with transaction.atomic():
+            evaluation.status = 'RETURNED'
+            evaluation.improvements = f"[Revision Requested by {request.user.get_full_name() or request.user.username}]: {reason}"
+            evaluation.updated_at = now
+            evaluation.save(update_fields=['status', 'improvements', 'updated_at'])
+
+            asg.status = AssignmentStatus.IN_PROGRESS
+            asg.updated_at = now
+            asg.save(update_fields=['status', 'updated_at'])
+
+            # Log / notify evaluator
+            try:
+                from apps.notifications.models import Notification
+                Notification.objects.create(
+                    user=asg.evaluator,
+                    template_code='REVISION_REQUESTED',
+                    channel='IN_APP',
+                    title=f"Revision requested for {asg.evaluatee.get_full_name() or asg.evaluatee.username}",
+                    message=reason,
+                    link_url=f"/my-evaluations/{evaluation.id}",
+                    entity_type='EVALUATION',
+                    entity_id=evaluation.id,
+                    status='SENT'
+                )
+            except Exception:
+                pass
+
+        return Response({
+            "success": True,
+            "message": "Evaluation returned for revision successfully",
+            "evaluation_id": evaluation.id,
+            "status": evaluation.status
+        })
 
 
 class EvaluationSaveAnswersView(APIView):
@@ -126,10 +243,19 @@ class EvaluationSaveAnswersView(APIView):
 
     @extend_schema(request=EvaluationSaveAnswersSerializer, responses={200: EvaluationSaveAnswersSerializer})
     def put(self, request, pk):
-        try:
-            evaluation = Evaluation.objects.select_related('assignment').get(pk=pk)
-        except Evaluation.DoesNotExist:
-            raise NotFound("Evaluation not found")
+        save_qs = Evaluation.objects.select_related('assignment')
+        evaluation = save_qs.filter(pk=pk).first() or save_qs.filter(assignment_id=pk).first()
+
+        if not evaluation:
+            asg = EvaluationAssignment.objects.filter(pk=pk).first()
+            if asg:
+                evaluation = Evaluation.objects.create(
+                    assignment=asg,
+                    status=EvaluationStatus.DRAFT,
+                    started_at=timezone.now()
+                )
+            else:
+                raise NotFound("Evaluation not found")
 
         asg = evaluation.assignment
         if asg.evaluator_id != request.user.id and not request.user.is_superuser:
@@ -205,10 +331,19 @@ class EvaluationSubmitView(APIView):
 
     @extend_schema(request=EvaluationSaveAnswersSerializer, responses={200: EvaluationDetailSerializer})
     def post(self, request, pk):
-        try:
-            evaluation = Evaluation.objects.select_related('assignment').get(pk=pk)
-        except Evaluation.DoesNotExist:
-            raise NotFound("Evaluation not found")
+        save_qs = Evaluation.objects.select_related('assignment')
+        evaluation = save_qs.filter(pk=pk).first() or save_qs.filter(assignment_id=pk).first()
+
+        if not evaluation:
+            asg = EvaluationAssignment.objects.filter(pk=pk).first()
+            if asg:
+                evaluation = Evaluation.objects.create(
+                    assignment=asg,
+                    status=EvaluationStatus.DRAFT,
+                    started_at=timezone.now()
+                )
+            else:
+                raise NotFound("Evaluation not found")
 
         asg = evaluation.assignment
         if asg.evaluator_id != request.user.id and not request.user.is_superuser:
@@ -250,10 +385,16 @@ class EvaluationSubmitView(APIView):
                         )
 
         # Call Oracle stored procedure
-        OracleEvaluationProcs.submit_evaluation(evaluation_id=pk)
+        OracleEvaluationProcs.submit_evaluation(evaluation_id=evaluation.id)
 
         # Refresh evaluation status
         evaluation.refresh_from_db()
+
+        # Real-time synchronization of evaluation results
+        if asg.evaluatee:
+            from apps.results.services import sync_user_evaluation_results
+            sync_user_evaluation_results(asg.evaluatee)
+
         return Response({
             "success": True,
             "message": "Evaluation submitted successfully",

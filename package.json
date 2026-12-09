@@ -4,8 +4,8 @@
   "private": true,
   "description": "Enterprise Evaluation Management System (Django + Oracle 23ai + Next.js)",
   "scripts": {
-    "dev:backend": "cd Evaluation_backend && .\\venv\\Scripts\\python.exe manage.py runserver 8000",
-    "dev:frontend": "cd evaluation_front && npm run dev",
+    "dev:backend": "node init && cd Evaluation_backend && .\\venv\\Scripts\\python.exe manage.py runserver 8000",
+    "dev:frontend": "node init && cd evaluation_front && npm run dev",
     "seed": "cd Evaluation_backend && .\\venv\\Scripts\\python.exe manage.py seed_demo_data",
     "test:backend": "cd Evaluation_backend && .\\venv\\Scripts\\python.exe manage.py test",
     "test:frontend": "cd evaluation_front && npm run test:e2e",

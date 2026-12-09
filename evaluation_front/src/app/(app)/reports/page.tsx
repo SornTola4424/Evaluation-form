@@ -26,8 +26,10 @@ import {
   Printer,
   X,
   Star,
-  FileText
+  FileText,
+  User as UserNavIcon
 } from "lucide-react";
+import { useAuth } from "@/app/providers";
 import {
   BarChart,
   Bar,
@@ -74,12 +76,22 @@ interface OverdueItem {
   days_overdue: number;
 }
 
+interface FormCreator {
+  id: number;
+  name: string;
+  username: string;
+  email: string;
+}
+
 interface FormSummaryItem {
   id: number;
   code: string;
   name: string;
   status: string;
   type_name: string;
+  created_by_id?: number;
+  created_by_name?: string;
+  is_mine?: boolean;
   total_submissions: number;
   guest_submissions: number;
   user_submissions: number;
@@ -150,6 +162,9 @@ interface DetailedFormReport {
     total_weight: number;
     status: string;
     type_name: string;
+    created_by_id?: number;
+    created_by_name?: string;
+    is_mine?: boolean;
   };
   summary: {
     total_submissions: number;
@@ -189,8 +204,20 @@ function ReportsContent() {
   const searchParams = useSearchParams();
   const urlFormId = searchParams.get("form_id");
 
+  const { user } = useAuth();
+  const userRoles = user?.roles || [];
+  const isAdmin = Boolean(
+    user?.is_superuser ||
+    user?.is_staff ||
+    userRoles.includes("SUPER_ADMIN") ||
+    userRoles.includes("HR_ADMIN")
+  );
+
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"FORMS" | "CYCLES" | "GRADES">("FORMS");
+  const [reportScope, setReportScope] = useState<"ALL" | "MINE">("ALL");
+  const [selectedAuthorId, setSelectedAuthorId] = useState<number | "">("");
+  const [creators, setCreators] = useState<FormCreator[]>([]);
 
   // Summary data
   const [cycles, setCycles] = useState<Array<{ id: number; name: string; code: string }>>([]);
@@ -224,13 +251,22 @@ function ReportsContent() {
   const [evaluatorTypeFilter, setEvaluatorTypeFilter] = useState<"ALL" | "EXTERNAL" | "STAFF">("ALL");
 
   // 1. Initial Load: General Summary
-  const loadSummaryData = async (cycleId?: number) => {
+  const loadSummaryData = async (
+    cycleId?: number,
+    scope: "ALL" | "MINE" = reportScope,
+    authorId: number | "" = selectedAuthorId
+  ) => {
     setLoading(true);
     try {
-      const url = cycleId
-        ? `/api/proxy/v1/reports/summary/?cycle_id=${cycleId}`
-        : "/api/proxy/v1/reports/summary/";
-      const res = await fetch(url);
+      const params = new URLSearchParams();
+      if (cycleId) params.append("cycle_id", String(cycleId));
+      if (isAdmin) {
+        if (scope === "MINE") params.append("scope", "mine");
+        else if (authorId) params.append("author_id", String(authorId));
+        else params.append("scope", "all");
+      }
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const res = await fetch(`/api/proxy/v1/reports/summary/${qs}`);
       if (res.ok) {
         const data = await res.json();
         setCycles(data.cycles || []);
@@ -239,6 +275,7 @@ function ReportsContent() {
         setCompetencies(data.unit_competency_averages || []);
         setOverdue(data.overdue_assignments || []);
         setFormsSummary(data.forms || []);
+        setCreators(data.creators || []);
         if (data.overall_stats) {
           setOverallStats(data.overall_stats);
         }
@@ -251,10 +288,14 @@ function ReportsContent() {
         if (urlFormId) {
           setSelectedFormId(Number(urlFormId));
           loadFormDetailReport(Number(urlFormId));
-        } else if (data.forms?.length > 0 && !selectedFormId) {
-          const firstFormId = data.forms[0].id;
-          setSelectedFormId(firstFormId);
-          loadFormDetailReport(firstFormId);
+        } else if (data.forms?.length > 0) {
+          const match = data.forms.find((f: FormSummaryItem) => f.id === selectedFormId);
+          const nextId = match ? match.id : data.forms[0].id;
+          setSelectedFormId(nextId);
+          loadFormDetailReport(nextId);
+        } else {
+          setSelectedFormId("");
+          setFormReport(null);
         }
       }
     } catch {
@@ -284,7 +325,50 @@ function ReportsContent() {
 
   useEffect(() => {
     loadSummaryData();
-  }, []);
+
+    // Auto-refresh reports and analytics every 15 seconds
+    const interval = setInterval(() => {
+      loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined, reportScope, selectedAuthorId);
+      if (selectedFormId) {
+        loadFormDetailReport(Number(selectedFormId));
+      }
+    }, 15000);
+
+    // Refresh immediately when returning to the tab
+    const handleFocus = () => {
+      loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined, reportScope, selectedAuthorId);
+      if (selectedFormId) {
+        loadFormDetailReport(Number(selectedFormId));
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [isAdmin, selectedCycleId, reportScope, selectedAuthorId, selectedFormId]);
+
+  const handleToggleFormPublish = async (formId: number, currentStatus: string) => {
+    const nextStatus = currentStatus === "PUBLISHED" ? "DRAFT" : "PUBLISHED";
+    try {
+      const res = await fetch(`/api/proxy/v1/forms/${formId}/`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        toast.success(`Form status updated to ${nextStatus}`);
+        loadFormDetailReport(formId);
+        loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || err.detail || "Failed to update form status");
+      }
+    } catch {
+      toast.error("Error updating form status");
+    }
+  };
 
   const handleFormChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value ? Number(e.target.value) : "";
@@ -522,6 +606,78 @@ function ReportsContent() {
       {/* TAB 1: FORM SUBMISSIONS & ANALYTICS */}
       {activeTab === "FORMS" && (
         <div className="space-y-6">
+          {/* Admin Scope & Author Control Bar */}
+          {isAdmin && (
+            <div className="bg-gradient-to-r from-blue-900/10 via-indigo-900/10 to-transparent p-4 rounded-2xl border border-blue-500/20 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin Mode</span>
+                </span>
+                <p className="text-xs text-muted-foreground">
+                  Full administrative control and analytics access across all user accounts and authored forms.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportScope("ALL");
+                    setSelectedAuthorId("");
+                    loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined, "ALL", "");
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                    reportScope === "ALL" && !selectedAuthorId
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "bg-card border border-border text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  All System Forms
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportScope("MINE");
+                    setSelectedAuthorId("");
+                    loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined, "MINE", "");
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                    reportScope === "MINE"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "bg-card border border-border text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  My Forms Only
+                </button>
+
+                {creators.length > 0 && (
+                  <div className="flex items-center gap-1.5 pl-2 border-l border-border">
+                    <label className="text-[11px] font-medium text-muted-foreground">Filter Author:</label>
+                    <select
+                      value={selectedAuthorId}
+                      onChange={(e) => {
+                        const val = e.target.value ? Number(e.target.value) : "";
+                        setSelectedAuthorId(val);
+                        if (val) setReportScope("ALL");
+                        loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined, "ALL", val);
+                      }}
+                      className="px-2.5 py-1 bg-card border border-border rounded-lg text-xs text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    >
+                      <option value="">All Authors ({creators.length})</option>
+                      {creators.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.username})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Form Filter Selector Bar */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -536,15 +692,42 @@ function ReportsContent() {
                 <option value="">Choose an evaluation form...</option>
                 {formsSummary.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.name} ({f.code}) — {f.total_submissions} response{f.total_submissions !== 1 ? "s" : ""}
+                    {f.name} ({f.code}){f.created_by_name ? ` • by ${f.created_by_name}` : ""} — {f.total_submissions} response{f.total_submissions !== 1 ? "s" : ""}
                   </option>
                 ))}
               </select>
             </div>
 
             {formReport && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
+                  type="button"
+                  onClick={() => window.location.href = `/admin/forms`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Open Form Structure in Forms Builder"
+                >
+                  <Eye className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Inspect in Builder</span>
+                </button>
+
+                {(isAdmin || formReport.form.is_mine) && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFormPublish(formReport.form.id, formReport.form.status)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      formReport.form.status === "PUBLISHED"
+                        ? "bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
+                        : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    }`}
+                    title={formReport.form.status === "PUBLISHED" ? "Unpublish to draft" : "Publish form to accept responses"}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{formReport.form.status === "PUBLISHED" ? "Unpublish" : "Publish"}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
                   onClick={() => window.open(`/serve/forms/${formReport.form.id}`, "_blank")}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
@@ -552,6 +735,7 @@ function ReportsContent() {
                   <span>Open Live Form</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handleExportCSV}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
@@ -584,7 +768,7 @@ function ReportsContent() {
               <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-1.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-bold text-blue-600">
                         {formReport.form.code} v{formReport.form.version}
                       </span>
@@ -595,6 +779,12 @@ function ReportsContent() {
                       }`}>
                         {formReport.form.status}
                       </span>
+                      {formReport.form.created_by_name && (
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-medium text-[11px] flex items-center gap-1">
+                          <UserNavIcon className="w-3 h-3 text-blue-500" />
+                          <span>Author: {formReport.form.created_by_name}</span>
+                        </span>
+                      )}
                       <span className="text-xs text-slate-500 dark:text-slate-400">
                         Type: {formReport.form.type_name}
                       </span>

@@ -28,7 +28,7 @@ class RatingBandSerializer(serializers.ModelSerializer):
 
 
 class EvaluationResultListSerializer(serializers.ModelSerializer):
-    cycle_name = serializers.CharField(source='cycle.name', read_only=True)
+    cycle_name = serializers.SerializerMethodField()
     cycle_code = serializers.CharField(source='cycle.code', read_only=True)
     evaluatee_name = serializers.SerializerMethodField()
     color_hex = serializers.SerializerMethodField()
@@ -47,10 +47,24 @@ class EvaluationResultListSerializer(serializers.ModelSerializer):
             'final_score',
             'final_grade',
             'color_hex',
+            'response_count',
             'status',
             'published_at',
             'acknowledged_at',
         ]
+
+    def get_cycle_name(self, obj):
+        from apps.evaluations.models import EvaluationAssignment
+        form = EvaluationAssignment.objects.filter(
+            cycle=obj.cycle,
+            evaluatee=obj.evaluatee
+        ).values_list('form__name', 'form__code').first()
+        if form and form[0]:
+            name, code = form
+            return f"{name} ({code})" if code else name
+        if obj.cycle and obj.cycle.name:
+            return obj.cycle.name
+        return "Performance Review"
 
     def get_evaluatee_name(self, obj):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
@@ -81,13 +95,14 @@ class CompetencyScoreItemSerializer(serializers.ModelSerializer):
 
 
 class EvaluationResultDetailSerializer(serializers.ModelSerializer):
-    cycle_name = serializers.CharField(source='cycle.name', read_only=True)
+    cycle_name = serializers.SerializerMethodField()
     cycle_code = serializers.CharField(source='cycle.code', read_only=True)
     evaluatee_name = serializers.SerializerMethodField()
     evaluatee_email = serializers.CharField(source='evaluatee.email', read_only=True)
     evaluatee_department = serializers.CharField(source='evaluatee.department', read_only=True)
     rating_band = serializers.SerializerMethodField()
     radar_data = serializers.SerializerMethodField()
+    answer_analysis = serializers.SerializerMethodField()
     competency_scores = CompetencyScoreItemSerializer(many=True, read_only=True)
     is_anonymous = serializers.BooleanField(source='cycle.is_anonymous', read_only=True)
     is_masked = serializers.SerializerMethodField()
@@ -124,6 +139,7 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
             'acknowledged_at',
             'rating_band',
             'radar_data',
+            'answer_analysis',
             'competency_scores',
             'is_anonymous',
             'is_masked',
@@ -132,6 +148,19 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
             'can_appeal',
             'has_appealed',
         ]
+
+    def get_cycle_name(self, obj):
+        from apps.evaluations.models import EvaluationAssignment
+        form = EvaluationAssignment.objects.filter(
+            cycle=obj.cycle,
+            evaluatee=obj.evaluatee
+        ).values_list('form__name', 'form__code').first()
+        if form and form[0]:
+            name, code = form
+            return f"{name} ({code})" if code else name
+        if obj.cycle and obj.cycle.name:
+            return obj.cycle.name
+        return "Performance Review"
 
     def get_evaluatee_name(self, obj):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
@@ -190,6 +219,89 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
                     'fullMark': 5.0,
                 })
         return radar
+
+    def get_answer_analysis(self, obj):
+        from apps.evaluations.models import EvaluationAnswer, EvaluationStatus
+        answers = EvaluationAnswer.objects.filter(
+            evaluation__assignment__cycle=obj.cycle,
+            evaluation__assignment__evaluatee=obj.evaluatee,
+            evaluation__status=EvaluationStatus.SUBMITTED,
+        ).select_related(
+            'question',
+            'question__section',
+            'question__competency',
+            'option',
+        )
+
+        grouped = {}
+        for ans in answers:
+            q = ans.question
+            if not q:
+                continue
+            qid = q.id
+            if qid not in grouped:
+                grouped[qid] = {
+                    'question_id': qid,
+                    'question_text': q.question_text,
+                    'question_text_km': q.question_text_km,
+                    'question_type': q.question_type,
+                    'section_title': q.section.title if q.section else '',
+                    'section_order': q.section.sort_order if q.section else 0,
+                    'sort_order': q.sort_order,
+                    'competency_name': q.competency.name if q.competency else None,
+                    'scores': [],
+                    'na_count': 0,
+                    'response_count': 0,
+                    'dist_counts': {},
+                    'text_responses': [],
+                }
+            bucket = grouped[qid]
+            if ans.is_not_applicable:
+                bucket['na_count'] += 1
+                continue
+
+            bucket['response_count'] += 1
+            score_val = None
+            if ans.rating_value is not None:
+                score_val = float(ans.rating_value)
+                label = str(int(score_val)) if score_val.is_integer() else str(score_val)
+                bucket['dist_counts'][label] = bucket['dist_counts'].get(label, 0) + 1
+            elif ans.option is not None:
+                label = ans.option.label
+                bucket['dist_counts'][label] = bucket['dist_counts'].get(label, 0) + 1
+                if ans.option.score_value is not None:
+                    score_val = float(ans.option.score_value)
+            elif ans.number_value is not None:
+                score_val = float(ans.number_value)
+
+            if score_val is not None:
+                bucket['scores'].append(score_val)
+
+            if ans.text_value and str(ans.text_value).strip():
+                bucket['text_responses'].append(str(ans.text_value).strip())
+            if ans.comment_text and str(ans.comment_text).strip():
+                bucket['text_responses'].append(str(ans.comment_text).strip())
+
+        items = sorted(grouped.values(), key=lambda x: (x['section_order'], x['sort_order'], x['question_id']))
+        result = []
+        for item in items:
+            scores = item['scores']
+            avg_score = round(sum(scores) / len(scores), 2) if scores else None
+            distribution = [{'label': k, 'count': v} for k, v in sorted(item['dist_counts'].items())]
+            result.append({
+                'question_id': item['question_id'],
+                'question_text': item['question_text'],
+                'question_text_km': item['question_text_km'],
+                'question_type': item['question_type'],
+                'section_title': item['section_title'],
+                'competency_name': item['competency_name'],
+                'response_count': item['response_count'],
+                'na_count': item['na_count'],
+                'avg_score': avg_score,
+                'distribution': distribution,
+                'text_responses': item['text_responses'],
+            })
+        return result
 
     def get_can_acknowledge(self, obj):
         user = self.context.get('request').user if self.context.get('request') else None
@@ -251,6 +363,19 @@ class CalibrationResultItemSerializer(serializers.ModelSerializer):
             'latest_adjustment_reason',
             'latest_adjusted_by',
         ]
+
+    def get_cycle_name(self, obj):
+        from apps.evaluations.models import EvaluationAssignment
+        form = EvaluationAssignment.objects.filter(
+            cycle=obj.cycle,
+            evaluatee=obj.evaluatee
+        ).values_list('form__name', 'form__code').first()
+        if form and form[0]:
+            name, code = form
+            return f"{name} ({code})" if code else name
+        if obj.cycle and obj.cycle.name:
+            return obj.cycle.name
+        return "Performance Review"
 
     def get_evaluatee_name(self, obj):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username

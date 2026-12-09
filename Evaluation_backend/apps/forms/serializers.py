@@ -79,6 +79,7 @@ class EvaluationFormListSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
     sections_count = serializers.SerializerMethodField()
     questions_count = serializers.SerializerMethodField()
+    is_mine = serializers.SerializerMethodField()
 
     class Meta:
         model = EvaluationForm
@@ -94,12 +95,19 @@ class EvaluationFormListSerializer(serializers.ModelSerializer):
             'status',
             'created_by_id',
             'created_by_name',
+            'is_mine',
             'sections_count',
             'questions_count',
             'published_at',
             'created_at',
             'updated_at',
         ]
+
+    def get_is_mine(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            return obj.created_by_id == request.user.id
+        return False
 
     def get_created_by_name(self, obj):
         if obj.created_by:

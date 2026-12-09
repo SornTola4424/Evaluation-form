@@ -40,3 +40,14 @@ class ReportsAPITests(TestCase):
             self.assertIn('summary', res.data)
             self.assertIn('sections', res.data)
             self.assertIn('submissions', res.data)
+
+    def test_user_data_report(self):
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.get('/api/v1/reports/user-data/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn('user', res.data)
+        self.assertIn('metrics', res.data)
+        self.assertIn('evaluation_results', res.data)
+        self.assertIn('competency_radar', res.data)
+        self.assertIn('created_forms', res.data)
+        self.assertEqual(res.data['user']['username'], self.admin.username)

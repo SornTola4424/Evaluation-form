@@ -51,7 +51,27 @@ class EvaluationFormListCreateView(APIView):
 
     @extend_schema(responses={200: EvaluationFormListSerializer(many=True)})
     def get(self, request):
-        qs = EvaluationForm.objects.select_related('evaluation_type', 'created_by').order_by('-updated_at', '-id')
+        qs = EvaluationForm.objects.select_related('evaluation_type', 'created_by')
+
+        scope = request.query_params.get('scope')
+        author_id = request.query_params.get('author_id')
+        if scope == 'templates':
+            # Public / institution-wide published templates
+            qs = qs.filter(status='PUBLISHED')
+        elif scope == 'all' and is_admin(request.user):
+            # Admins explicitly inspecting all forms across all accounts
+            pass
+        elif author_id and is_admin(request.user):
+            # Admin filtering by specific user / author
+            qs = qs.filter(created_by_id=author_id)
+        else:
+            # STRICT MULTI-USER DATA ISOLATION (Account 1, Account 2, ..., Account N):
+            # By default, EVERY user strictly sees only the forms created by themselves!
+            # Account 1 sees only Account 1's forms; Account 2 sees only Account 2's forms.
+            # No default data, no cross-account form leakage.
+            qs = qs.filter(created_by=request.user)
+
+        qs = qs.order_by('-updated_at', '-id')
         forms = list(qs)
 
         # Batch counts to avoid N+1
@@ -62,14 +82,11 @@ class EvaluationFormListCreateView(APIView):
             f._sections_count = sec_counts.get(f.id, 0)
             f._questions_count = q_counts.get(f.id, 0)
 
-        serializer = EvaluationFormListSerializer(forms, many=True)
+        serializer = EvaluationFormListSerializer(forms, many=True, context={'request': request})
         return Response(serializer.data)
 
     @extend_schema(request=CreateEvaluationFormSerializer, responses={201: EvaluationFormDetailSerializer})
     def post(self, request):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can create evaluation forms")
-
         serializer = CreateEvaluationFormSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         form = serializer.save(created_by=request.user)
@@ -103,16 +120,19 @@ class EvaluationFormDetailView(APIView):
         except EvaluationForm.DoesNotExist:
             raise NotFound("Evaluation form not found")
 
+        if not (is_admin(request.user) or form.created_by_id == request.user.id or form.status == 'PUBLISHED'):
+            raise PermissionDenied("You do not have permission to view this form")
+
         serializer = EvaluationFormDetailSerializer(form)
         return Response(serializer.data)
 
     def put(self, request, pk):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can edit evaluation forms")
         try:
             form = EvaluationForm.objects.get(pk=pk)
         except EvaluationForm.DoesNotExist:
             raise NotFound("Evaluation form not found")
+        if not (is_admin(request.user) or form.created_by_id == request.user.id):
+            raise PermissionDenied("Only administrators or the creator can edit this form")
 
         serializer = CreateEvaluationFormSerializer(form, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -141,12 +161,12 @@ class EvaluationFormDetailView(APIView):
         return self.put(request, pk)
 
     def delete(self, request, pk):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can delete evaluation forms")
         try:
             form = EvaluationForm.objects.get(pk=pk)
         except EvaluationForm.DoesNotExist:
             raise NotFound("Evaluation form not found")
+        if not (is_admin(request.user) or form.created_by_id == request.user.id):
+            raise PermissionDenied("Only administrators or the creator can delete this form")
 
         form.delete()
         return Response({"success": True, "message": "Evaluation form deleted successfully"})
@@ -155,19 +175,20 @@ class FormAddSectionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can modify form sections")
-
         try:
             form = EvaluationForm.objects.get(pk=pk)
         except EvaluationForm.DoesNotExist:
             raise NotFound("Form not found")
+
+        if not (is_admin(request.user) or form.created_by_id == request.user.id):
+            raise PermissionDenied("Only administrators or the creator can modify form sections")
 
         serializer = CreateSectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         section = serializer.save(form=form)
         return Response({
             "success": True,
+            "id": section.id,
             "section_id": section.id,
             "title": section.title
         }, status=status.HTTP_201_CREATED)
@@ -176,12 +197,12 @@ class FormSectionDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, pk):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can delete form sections")
         try:
-            section = FormSection.objects.get(pk=pk)
+            section = FormSection.objects.select_related('form').get(pk=pk)
         except FormSection.DoesNotExist:
             raise NotFound("Section not found")
+        if not (is_admin(request.user) or section.form.created_by_id == request.user.id):
+            raise PermissionDenied("Only administrators or the creator can delete form sections")
         section.delete()
         return Response({"success": True, "message": "Section deleted successfully"})
 
@@ -189,13 +210,13 @@ class FormAddQuestionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can modify form questions")
-
         try:
-            section = FormSection.objects.get(pk=pk)
+            section = FormSection.objects.select_related('form').get(pk=pk)
         except FormSection.DoesNotExist:
             raise NotFound("Section not found")
+
+        if not (is_admin(request.user) or section.form.created_by_id == request.user.id):
+            raise PermissionDenied("Only administrators or the creator can modify form questions")
 
         serializer = CreateQuestionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -206,12 +227,12 @@ class FormQuestionDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, pk):
-        if not is_admin(request.user):
-            raise PermissionDenied("Only administrators can delete questions")
         try:
-            question = FormQuestion.objects.get(pk=pk)
+            question = FormQuestion.objects.select_related('section__form').get(pk=pk)
         except FormQuestion.DoesNotExist:
             raise NotFound("Question not found")
+        if not (is_admin(request.user) or question.section.form.created_by_id == request.user.id):
+            raise PermissionDenied("Only administrators or the creator can delete questions")
         question.delete()
         return Response({"success": True, "message": "Question deleted successfully"})
 
@@ -288,17 +309,32 @@ class PublicFormSubmitView(APIView):
         strengths = req_data.get('strengths') or ''
         improvements = req_data.get('improvements') or ''
 
-        # Determine Cycle
-        cycle = None
+        # Determine Cycle: ensure each form has its own dedicated review cycle so results don't mix!
         cycle_form = CycleForm.objects.filter(form=form).select_related('cycle').first()
         if cycle_form:
             cycle = cycle_form.cycle
-        if not cycle:
-            cycle = EvaluationCycle.objects.filter(status__in=['OPEN', 'ACTIVE']).order_by('-start_date').first()
-        if not cycle:
-            cycle = EvaluationCycle.objects.order_by('-id').first()
-        if not cycle:
-            raise ValidationError("No evaluation cycle found to associate with this form response.")
+        else:
+            eval_type = form.evaluation_type or EvaluationType.objects.first()
+            now = timezone.now()
+            cycle_code = f"CYC-FORM-{form.id}"
+            cycle_name = f"{form.name} ({form.code})" if form.code else form.name
+            admin_user = form.created_by or User.objects.filter(is_superuser=True).first() or User.objects.first()
+            cycle, _ = EvaluationCycle.objects.get_or_create(
+                code=cycle_code,
+                defaults={
+                    'name': cycle_name,
+                    'evaluation_type': eval_type,
+                    'start_date': now.date(),
+                    'end_date': now.date() + timezone.timedelta(days=365),
+                    'status': 'OPEN',
+                    'created_by': admin_user
+                }
+            )
+            CycleForm.objects.get_or_create(
+                cycle=cycle,
+                form=form,
+                defaults={'relationship_type': 'EXTERNAL', 'weight_in_final': 100.00}
+            )
 
         # Determine Evaluatee
         evaluatee = form.created_by
@@ -395,6 +431,11 @@ class PublicFormSubmitView(APIView):
             # Execute PL/SQL submission logic
             OracleEvaluationProcs.submit_evaluation(evaluation.id)
             evaluation.refresh_from_db()
+
+            # Real-time synchronization of evaluation results
+            if evaluatee:
+                from apps.results.services import sync_user_evaluation_results
+                sync_user_evaluation_results(evaluatee)
 
         return Response({
             "success": True,

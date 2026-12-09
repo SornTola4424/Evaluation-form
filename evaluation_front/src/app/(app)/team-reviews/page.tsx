@@ -15,6 +15,7 @@ import {
   Send
 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth, useLanguage } from "@/app/providers";
 
 interface TeamAssignment {
   id: number;
@@ -46,11 +47,23 @@ interface TeamResult {
 }
 
 export default function TeamReviewsPage() {
+  const { user } = useAuth();
+  const { t } = useLanguage();
+  const userRoles = user?.roles || [];
+  const isAdmin = Boolean(user?.is_superuser || user?.is_staff || userRoles.includes("ADMIN") || userRoles.includes("SUPER_ADMIN") || userRoles.includes("HR_ADMIN"));
+
   const [assignments, setAssignments] = useState<TeamAssignment[]>([]);
   const [results, setResults] = useState<TeamResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"ASSIGNMENTS" | "RESULTS">("ASSIGNMENTS");
   const [approvingId, setApprovingId] = useState<number | null>(null);
+
+  // Revision Dialog state
+  const [revisionModalOpen, setRevisionModalOpen] = useState(false);
+  const [selectedEvalId, setSelectedEvalId] = useState<number | null>(null);
+  const [selectedEvalName, setSelectedEvalName] = useState("");
+  const [revisionReason, setRevisionReason] = useState("");
+  const [submittingRevision, setSubmittingRevision] = useState(false);
 
   const loadData = async () => {
     try {
@@ -93,6 +106,39 @@ export default function TeamReviewsPage() {
     }
   };
 
+  const handleOpenRevisionModal = (evalId: number, name: string) => {
+    setSelectedEvalId(evalId);
+    setSelectedEvalName(name);
+    setRevisionReason("");
+    setRevisionModalOpen(true);
+  };
+
+  const handleSubmitRevision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEvalId || !revisionReason.trim()) return;
+
+    setSubmittingRevision(true);
+    try {
+      const res = await fetch(`/api/proxy/v1/evaluations/${selectedEvalId}/request-revision/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: revisionReason.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success("Evaluation returned for revision successfully.");
+        setRevisionModalOpen(false);
+        loadData();
+      } else {
+        toast.error(data.detail || "Failed to request revision");
+      }
+    } catch {
+      toast.error("Error requesting revision");
+    } finally {
+      setSubmittingRevision(false);
+    }
+  };
+
   // Metrics
   const pendingCount = assignments.filter((a) => a.status === "PENDING" || a.evaluation_status === "DRAFT").length;
   const completedCount = assignments.filter((a) => a.status === "COMPLETED" || a.evaluation_status === "SUBMITTED").length;
@@ -106,14 +152,18 @@ export default function TeamReviewsPage() {
       <div>
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Team Reviews & Performance Approvals
+            {isAdmin
+              ? t("Teacher Reports & Evaluations", "របាយការណ៍ និងការវាយតម្លៃគ្រូបង្រៀន")
+              : t("Student Reports & Evaluations", "របាយការណ៍ និងការវាយតម្លៃសិស្សនិស្សិត")}
           </h1>
           <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400">
-            Manager Hub
+            {isAdmin ? t("Admin View (All Teachers)", "ទិដ្ឋភាពអ្នកគ្រប់គ្រង (គ្រូបង្រៀនទាំងអស់)") : t("Teacher View (My Students)", "ទិដ្ឋភាពគ្រូបង្រៀន (សិស្សរបស់ខ្ញុំ)")}
           </span>
         </div>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Review subordinates' evaluation progress, complete manager assessments, and approve final scoring workflows.
+          {isAdmin
+            ? t("View all teacher evaluation progress, review feedback, and approve teacher scoring workflows.", "ពិនិត្យវឌ្ឍនភាព និងរបាយការណ៍វាយតម្លៃរបស់គ្រូបង្រៀនទាំងអស់។")
+            : t("View your assigned students' evaluation progress, review assessments, and inspect student result reports.", "ពិនិត្យវឌ្ឍនភាព និងរបាយការណ៍វាយតម្លៃរបស់សិស្សដែលបានជ្រើសរើសអ្នកជាគ្រូបង្រៀន។")}
         </p>
       </div>
 
@@ -226,22 +276,35 @@ export default function TeamReviewsPage() {
                         className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                           asg.evaluation_status === "SUBMITTED"
                             ? "bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-400"
+                            : asg.evaluation_status === "RETURNED"
+                            ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400"
                             : "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400"
                         }`}
                       >
-                        {asg.evaluation_status}
+                        {asg.evaluation_status === "RETURNED" ? "REVISION REQUESTED" : asg.evaluation_status}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {asg.evaluation_id && (
-                        <Link
-                          href={`/my-evaluations/${asg.evaluation_id}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
-                        >
-                          <span>Review</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </Link>
-                      )}
+                      <div className="flex items-center justify-end gap-2">
+                        {asg.evaluation_id && (
+                          <Link
+                            href={`/my-evaluations/${asg.evaluation_id}`}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
+                          >
+                            <span>Review</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </Link>
+                        )}
+                        {asg.evaluation_id && asg.evaluation_status === "SUBMITTED" && (
+                          <button
+                            onClick={() => handleOpenRevisionModal(asg.evaluation_id!, asg.evaluatee_name)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-medium hover:bg-amber-100"
+                            title="Return evaluation for revision"
+                          >
+                            <span>Request Revision</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -308,6 +371,58 @@ export default function TeamReviewsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Request Revision Modal */}
+      {revisionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">Request Evaluation Revision</h3>
+              <button onClick={() => setRevisionModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <AlertCircle className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              You are requesting revision for <strong>{selectedEvalName}</strong>. Please enter clear feedback and guidance for the evaluator. The form will be unlocked for editing.
+            </p>
+
+            <form onSubmit={handleSubmitRevision} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Revision Feedback & Reason (Required)
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={revisionReason}
+                  onChange={(e) => setRevisionReason(e.target.value)}
+                  placeholder="e.g. Please elaborate on section 2 ratings with specific quarterly project outcomes."
+                  className="w-full text-xs p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRevisionModalOpen(false)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingRevision || revisionReason.trim().length < 5}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {submittingRevision ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  <span>Return for Revision</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

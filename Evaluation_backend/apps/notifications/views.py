@@ -33,3 +33,14 @@ class NotificationMarkReadView(APIView):
         notif.save(update_fields=['status', 'read_at'])
 
         return Response({"success": True, "notification_id": notif.id, "status": notif.status})
+
+class NotificationMarkAllReadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        now = timezone.now()
+        updated = Notification.objects.filter(
+            user=request.user,
+            status__in=[NotificationStatus.PENDING, NotificationStatus.SENT]
+        ).update(status=NotificationStatus.READ, read_at=now)
+        return Response({"success": True, "marked_count": updated})

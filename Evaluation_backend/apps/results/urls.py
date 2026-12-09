@@ -1,6 +1,7 @@
 from django.urls import path
 from .views import (
     MyResultsListView,
+    GenerateMyResultView,
     TeamResultsListView,
     ResultDetailView,
     AcknowledgeResultView,
@@ -12,6 +13,7 @@ from .views import (
 
 urlpatterns = [
     path('results/my/', MyResultsListView.as_view(), name='my-results'),
+    path('results/my/generate/', GenerateMyResultView.as_view(), name='my-results-generate'),
     path('results/team/', TeamResultsListView.as_view(), name='team-results'),
     path('results/<int:pk>/', ResultDetailView.as_view(), name='result-detail'),
     path('results/<int:pk>/acknowledge/', AcknowledgeResultView.as_view(), name='result-acknowledge'),

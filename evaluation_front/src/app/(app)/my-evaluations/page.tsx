@@ -11,22 +11,28 @@ import {
   ArrowRight, 
   CheckCircle2, 
   AlertCircle,
-  Filter
+  Filter,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth, useLanguage } from "@/app/providers";
 
 interface AssignmentItem {
   id: number;
   cycle_id: number;
   cycle_name: string;
   cycle_code: string;
+  form_id?: number;
+  form_name?: string;
   evaluatee_id: number;
   evaluatee_name: string;
   evaluatee_email: string;
   evaluatee_department: string;
   evaluator_id: number;
   evaluator_name: string;
+  evaluator_user_type?: string;
   relationship_type: string;
   due_date: string;
   status: string;
@@ -35,13 +41,29 @@ interface AssignmentItem {
   created_at: string;
 }
 
+const PAGE_SIZE = 6;
+
 export default function MyEvaluationsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [formFilter, setFormFilter] = useState<string>("ALL");
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const { user } = useAuth();
+  const { locale, t } = useLanguage();
+
+  const handleFilterChange = (nextFilter: string) => {
+    setStatusFilter(nextFilter);
+    setCurrentPage(1);
+  };
+
+  const handleFormFilterChange = (nextForm: string) => {
+    setFormFilter(nextForm);
+    setCurrentPage(1);
+  };
 
   const { data: assignments, isLoading, error } = useQuery<AssignmentItem[]>({
     queryKey: ["my-evaluations"],
     queryFn: async () => {
-      const res = await fetch("/api/proxy/evaluations/my/");
+      const res = await fetch("/api/proxy/v1/evaluations/my/");
       if (!res.ok) {
         throw new Error("Failed to load evaluations");
       }
@@ -49,12 +71,27 @@ export default function MyEvaluationsPage() {
     },
   });
 
+  const formOptions = Array.from(
+    new Map(
+      (assignments || [])
+        .filter((item) => item.form_id && item.form_name)
+        .map((item) => [String(item.form_id), { id: String(item.form_id), name: item.form_name as string }])
+    ).values()
+  );
+
   const filtered = (assignments || []).filter((item) => {
+    if (formFilter !== "ALL" && String(item.form_id) !== formFilter) return false;
+    const isItemSubmitted = item.status === "SUBMITTED" || item.evaluation_status === "SUBMITTED";
     if (statusFilter === "ALL") return true;
-    if (statusFilter === "PENDING") return item.status === "PENDING" || item.evaluation_status === "DRAFT";
-    if (statusFilter === "SUBMITTED") return item.status === "SUBMITTED" || item.evaluation_status === "SUBMITTED";
+    if (statusFilter === "PENDING") return !isItemSubmitted;
+    if (statusFilter === "SUBMITTED") return isItemSubmitted;
     return true;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const paginated = filtered.slice(startIndex, startIndex + PAGE_SIZE);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -63,45 +100,65 @@ export default function MyEvaluationsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <ClipboardCheck className="h-7 w-7 text-blue-600 dark:text-blue-400" />
-            My Evaluations / ការវាយតម្លៃរបស់ខ្ញុំ
+            {t("My Evaluations", "ការវាយតម្លៃរបស់ខ្ញុំ")}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Complete assigned performance reviews and 360-degree feedback assessments.
+            {t(
+              "Complete assigned performance reviews and 360-degree feedback assessments.",
+              "បំពេញការវាយតម្លៃការងារដែលបានចាត់តាំង និងការវាយតម្លៃមតិកែលម្អ 360 ដឺក្រេ។"
+            )}
           </p>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl text-xs font-medium">
+        {/* Form Selector + Status Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {formOptions.length > 0 && (
+            <select
+              value={formFilter}
+              onChange={(e) => handleFormFilterChange(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-blue-500"
+            >
+              <option value="ALL">{t("All Forms", "គ្រប់ទម្រង់")}</option>
+              {formOptions.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl text-xs font-medium">
           <button
-            onClick={() => setStatusFilter("ALL")}
+            onClick={() => handleFilterChange("ALL")}
             className={`px-3 py-1.5 rounded-lg transition-colors ${
               statusFilter === "ALL"
                 ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            All ({(assignments || []).length})
+            {t("All", "ទាំងអស់")} ({(assignments || []).length})
           </button>
           <button
-            onClick={() => setStatusFilter("PENDING")}
+            onClick={() => handleFilterChange("PENDING")}
             className={`px-3 py-1.5 rounded-lg transition-colors ${
               statusFilter === "PENDING"
                 ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            In Progress / Pending
+            {t("In Progress / Pending", "កំពុងដំណើរការ")}
           </button>
           <button
-            onClick={() => setStatusFilter("SUBMITTED")}
+            onClick={() => handleFilterChange("SUBMITTED")}
             className={`px-3 py-1.5 rounded-lg transition-colors ${
               statusFilter === "SUBMITTED"
                 ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            Completed
+            {t("Completed", "បានបញ្ចប់")}
           </button>
+          </div>
         </div>
       </div>
 
@@ -147,8 +204,9 @@ export default function MyEvaluationsPage() {
 
       {/* Assignment Grid */}
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {filtered.map((item) => {
+        {paginated.map((item) => {
           const isSubmitted = item.status === "SUBMITTED" || item.evaluation_status === "SUBMITTED";
+          const isServedResponse = user?.id != null && item.evaluator_id !== user.id;
           const evalId = item.evaluation_id || item.id;
 
           return (
@@ -171,10 +229,14 @@ export default function MyEvaluationsPage() {
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                     <UserIcon className="h-4 w-4 text-slate-400 shrink-0" />
-                    {item.evaluatee_name}
+                    {isServedResponse
+                      ? `${t("Submitted by", "ដាក់ស្នើដោយ")}: ${item.evaluator_name}`
+                      : item.evaluatee_name}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {item.evaluatee_department || "Staff Member"} • {item.evaluatee_email}
+                    {isServedResponse
+                      ? `${item.evaluator_user_type === "EXTERNAL" ? t("Guest Response", "ចម្លើយភ្ញៀវ") : t("User Response", "ចម្លើយអ្នកប្រើប្រាស់")} • ${item.form_name || item.evaluatee_name}`
+                      : `${item.evaluatee_department || "Staff Member"} • ${item.evaluatee_email}`}
                   </p>
                 </div>
 
@@ -210,11 +272,11 @@ export default function MyEvaluationsPage() {
                   {isSubmitted ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                      View Submitted
+                      {t("View Submitted", "មើលចម្លើយដែលបានដាក់ស្នើ")}
                     </>
                   ) : (
                     <>
-                      <span>Fill Evaluation / បំពេញការវាយតម្លៃ</span>
+                      <span>{t("Fill Evaluation", "បំពេញការវាយតម្លៃ")}</span>
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}
@@ -224,6 +286,54 @@ export default function MyEvaluationsPage() {
           );
         })}
       </div>
+
+      {/* Pagination Controls (6 per page) */}
+      {!isLoading && !error && filtered.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs">
+          <p className="text-slate-500 dark:text-slate-400 tabular-nums">
+            {t(
+              `Showing ${startIndex + 1}–${Math.min(startIndex + PAGE_SIZE, filtered.length)} of ${filtered.length}`,
+              `បង្ហាញ ${startIndex + 1}–${Math.min(startIndex + PAGE_SIZE, filtered.length)} នៃ ${filtered.length}`
+            )}
+          </p>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage === 1}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{t("Prev", "មុន")}</span>
+              </button>
+
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  onClick={() => setCurrentPage(pageNum)}
+                  className={`min-w-[32px] h-8 px-2 rounded-lg font-semibold tabular-nums transition-colors ${
+                    pageNum === safePage
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {pageNum}
+                </button>
+              ))}
+
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage === totalPages}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              >
+                <span>{t("Next", "បន្ទាប់")}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

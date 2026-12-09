@@ -22,6 +22,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
     full_name_km = serializers.CharField(read_only=True)
     avatar_url = serializers.SerializerMethodField()
+    teacher_id = serializers.PrimaryKeyRelatedField(
+        source='teacher',
+        queryset=User.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    teacher_name = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -30,10 +37,14 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'first_name_km', 'last_name_km', 'full_name', 'full_name_km',
             'employee_code', 'gender', 'date_of_birth', 'phone',
             'user_type', 'status', 'language', 'timezone',
+            'teacher_id', 'teacher_name',
             'is_staff', 'is_superuser', 'roles', 'avatar_url',
             'date_joined', 'last_login'
         ]
         read_only_fields = ['id', 'username', 'email', 'is_staff', 'is_superuser', 'date_joined', 'last_login']
+
+    def get_teacher_name(self, obj) -> str | None:
+        return obj.teacher.get_full_name() if obj.teacher else None
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_roles(self, obj) -> list[str]:
@@ -55,6 +66,46 @@ class UserSummarySerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.CharField())
     def get_avatar_url(self, obj) -> str:
         return f"/api/v1/users/{obj.id}/avatar"
+
+class UserRegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=6)
+
+    class Meta:
+        model = User
+        fields = [
+            'username', 'email', 'password', 'first_name', 'last_name',
+            'first_name_km', 'last_name_km', 'phone', 'gender', 'user_type'
+        ]
+
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("A user with this username already exists.")
+        return value
+
+    def validate_email(self, value):
+        if User.objects.filter(email=value).exists():
+            raise serializers.ValidationError("A user with this email address already exists.")
+        return value
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        user = User(**validated_data)
+        user.set_password(password)
+        user.status = 'ACTIVE'
+        user.is_active = True
+        user.save()
+
+        # Assign default University role based on user_type (TEACHER or STUDENT)
+        try:
+            from apps.accounts.models import Role, UserRole
+            target_code = 'TEACHER' if user.user_type == 'TEACHER' else 'STUDENT'
+            role_obj = Role.objects.filter(code=target_code).first()
+            if role_obj:
+                UserRole.objects.get_or_create(user=user, role=role_obj)
+        except Exception:
+            pass
+
+        return user
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     """
@@ -117,3 +168,71 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['is_superuser'] = user.is_superuser
         token['is_staff'] = user.is_staff
         return token
+
+
+class AdminUserListSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(read_only=True)
+    full_name_km = serializers.CharField(read_only=True)
+    roles = serializers.SerializerMethodField()
+    avatar_url = serializers.SerializerMethodField()
+    is_locked = serializers.SerializerMethodField()
+    org_unit_id = serializers.SerializerMethodField()
+    org_unit_name = serializers.SerializerMethodField()
+    position_id = serializers.SerializerMethodField()
+    position_title = serializers.SerializerMethodField()
+    manager_id = serializers.SerializerMethodField()
+    manager_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'username', 'email', 'first_name', 'last_name',
+            'first_name_km', 'last_name_km', 'full_name', 'full_name_km',
+            'employee_code', 'phone', 'gender', 'user_type', 'status',
+            'is_active', 'is_staff', 'is_superuser', 'failed_login_count',
+            'locked_until', 'is_locked', 'roles', 'avatar_url',
+            'org_unit_id', 'org_unit_name', 'position_id', 'position_title',
+            'manager_id', 'manager_name', 'last_login', 'date_joined',
+        ]
+
+    def _primary_membership(self, obj):
+        if hasattr(obj, '_prefetched_objects_cache') and 'memberships' in obj._prefetched_objects_cache:
+            all_m = list(obj.memberships.all())
+            primary = [m for m in all_m if m.is_primary]
+            return primary[0] if primary else (all_m[0] if all_m else None)
+        return obj.memberships.select_related('org_unit', 'position', 'manager').filter(is_primary=True).first() or obj.memberships.select_related('org_unit', 'position', 'manager').first()
+
+    def get_roles(self, obj) -> list[str]:
+        if hasattr(obj, '_prefetched_objects_cache') and 'user_roles' in obj._prefetched_objects_cache:
+            return list(dict.fromkeys(ur.role.code for ur in obj.user_roles.all() if ur.role))
+        return list(dict.fromkeys(obj.get_role_codes()))
+
+    def get_avatar_url(self, obj) -> str:
+        return f"/api/v1/users/{obj.id}/avatar"
+
+    def get_is_locked(self, obj) -> bool:
+        return bool(obj.locked_until and obj.locked_until > timezone.now())
+
+    def get_org_unit_id(self, obj):
+        m = self._primary_membership(obj)
+        return m.org_unit_id if m else None
+
+    def get_org_unit_name(self, obj):
+        m = self._primary_membership(obj)
+        return m.org_unit.name if m and m.org_unit else None
+
+    def get_position_id(self, obj):
+        m = self._primary_membership(obj)
+        return m.position_id if m else None
+
+    def get_position_title(self, obj):
+        m = self._primary_membership(obj)
+        return m.position.title if m and m.position else None
+
+    def get_manager_id(self, obj):
+        m = self._primary_membership(obj)
+        return m.manager_id if m else None
+
+    def get_manager_name(self, obj):
+        m = self._primary_membership(obj)
+        return m.manager.get_full_name() if m and m.manager else None

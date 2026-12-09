@@ -12,7 +12,9 @@ import {
   Loader2,
   Globe,
   Database,
+  ArrowLeft,
 } from "lucide-react";
+import Link from "next/link";
 import { useAuth } from "@/app/providers";
 
 function LoginForm() {
@@ -78,6 +80,18 @@ function LoginForm() {
 
   return (
     <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 relative">
+      {/* Top Left: Back to Welcome Page */}
+      <div className="absolute top-6 left-6">
+        <Link
+          href="/"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shadow-sm group"
+          title={isKhmer ? "ត្រឡប់ទៅទំព័រស្វាគមន៍" : "Back to Welcome Page"}
+        >
+          <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5 text-blue-600" />
+          <span>{isKhmer ? "ទំព័រស្វាគមន៍" : "Welcome Page"}</span>
+        </Link>
+      </div>
+
       {/* Language Switcher in Corner */}
       <div className="absolute top-6 right-6">
         <button
@@ -92,9 +106,13 @@ function LoginForm() {
       <div className="w-full max-w-md">
         {/* Brand Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-500/25 mb-4">
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-500/25 mb-4 hover:scale-105 transition-all"
+            title={isKhmer ? "ត្រឡប់ទៅទំព័រស្វាគមន៍" : "Back to Welcome Page"}
+          >
             <GraduationCap className="w-8 h-8" />
-          </div>
+          </Link>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {isKhmer ? "ប្រព័ន្ធគ្រប់គ្រងការវាយតម្លៃ" : "Evaluation Management System"}
           </h1>
@@ -176,8 +194,30 @@ function LoginForm() {
             </button>
           </form>
 
+          {/* Links to Register and Welcome Page */}
+          <div className="mt-5 space-y-2.5 text-center text-xs text-slate-600 dark:text-slate-400">
+            <div>
+              <span>{isKhmer ? "មិនទាន់មានគណនី? " : "Don't have an account? "}</span>
+              <Link
+                href="/register"
+                className="font-semibold text-blue-600 hover:text-blue-500 dark:text-blue-400 hover:underline"
+              >
+                {isKhmer ? "ចុះឈ្មោះនៅទីនេះ" : "Create an account"}
+              </Link>
+            </div>
+            <div>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors pt-1 font-medium"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{isKhmer ? "ត្រឡប់ទៅទំព័រដើម / ស្វាគមន៍" : "Back to Welcome Page"}</span>
+              </Link>
+            </div>
+          </div>
+
           {/* Quick Demo Credentials Reminder */}
-          <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+          <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
             <span className="flex items-center gap-1.5">
               <Database className="w-3.5 h-3.5 text-blue-500" />
               Oracle Free 23ai

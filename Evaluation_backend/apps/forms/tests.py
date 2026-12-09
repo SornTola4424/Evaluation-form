@@ -180,13 +180,23 @@ class EvaluationFormAPITests(TestCase):
         del_f = self.client.delete(f'/api/v1/forms/{form_id}/')
         self.assertEqual(del_f.status_code, status.HTTP_200_OK)
 
-    def test_permission_denied_for_non_admin(self):
+    def test_user_can_create_own_form_and_cannot_modify_others(self):
+        # 1. Regular user creates their own form successfully
         self.client.force_authenticate(user=self.regular_user)
         response = self.client.post('/api/v1/forms/', {
-            'code': 'UNAUTHORIZED-FORM',
-            'name': 'Hacker Form'
+            'code': 'USER-OWN-FORM-01',
+            'name': 'User Created Survey Form'
         }, format='json')
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        user_form_id = response.data['id']
+
+        # 2. Regular user CANNOT delete or modify an admin-created form (e.g. form 1)
+        res_del = self.client.delete('/api/v1/forms/1/')
+        self.assertEqual(res_del.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 3. Clean up user's own form
+        del_own = self.client.delete(f'/api/v1/forms/{user_form_id}/')
+        self.assertEqual(del_own.status_code, status.HTTP_200_OK)
 
     def test_public_form_detail_and_submit_by_guest(self):
         # 1. Fetch form 1 as a guest without authentication
