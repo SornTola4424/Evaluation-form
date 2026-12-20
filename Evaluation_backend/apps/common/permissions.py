@@ -14,6 +14,16 @@ def is_university_teacher(user) -> bool:
     return getattr(user, 'user_type', None) == 'TEACHER' or user.has_role('TEACHER')
 
 
+def is_manager_of(user, evaluatee) -> bool:
+    """True when the user is the evaluatee's direct manager, or their teacher."""
+    if not (user and user.is_authenticated) or user.id == evaluatee.id:
+        return False
+    from apps.organization.models import UserOrgMembership
+    if UserOrgMembership.objects.filter(manager=user, user=evaluatee).exists():
+        return True
+    return is_university_teacher(user) and evaluatee.teacher_id == user.id
+
+
 class IsSuperAdmin(BasePermission):
     """Allows access only to superusers or users with SUPER_ADMIN / ADMIN role."""
     def has_permission(self, request, view):

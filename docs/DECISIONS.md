@@ -8,10 +8,10 @@ This document provides the complete technical documentation for the **Evaluation
 
 | Layer | Technologies & Libraries |
 | :--- | :--- |
-| **Database** | **Oracle Database Free (23ai)** (`oracledb` in Thin mode — no Instant Client required), Schema Owner: `SORNTOLA`, Service: `FREE`, Port: `1521`. PL/SQL Package `PKG_EVALUATION` for scoring & cycle automation, plus 5 analytical SQL Views. |
+| **Database** | **Oracle Database Free (23ai)** (`oracledb` in Thin mode — no Instant Client required), Schema Owner: `SORNTOLA`, Service: `FREEPDB1`, Port: `1522`. PL/SQL Package `PKG_EVALUATION` for scoring & cycle automation, plus 5 analytical SQL Views. |
 | **Backend** | **Django 6.1.3**, **Django REST Framework 3.18.3**, `djangorestframework-simplejwt 5.5.1` (JWT auth), `drf-spectacular 0.30.0` (OpenAPI 3 / Swagger / Redoc), `django-cors-headers 4.9.0`, `django-filter 26.2`, `django-ratelimit`, `pillow >= 11.0.0`, `python-dotenv >= 1.0.1`. |
-| **Frontend** | **Next.js 16.4.6** (App Router + Turbopack/Webpack), **React 19.3.0**, **TypeScript 5**, **Tailwind CSS 4.3.3**, **TanStack React Query 5.108.2**, **Recharts 3.11.0**, **next-intl 4.15.3** (English + Khmer i18n), **next-themes 0.4.6** (Light/Dark mode), **Lucide React 1.77.0**, **Sonner 2.0.8** (toast notifications). |
-| **Auth & Security** | Backend-for-Frontend (BFF) cookie proxy in Next.js (`httpOnly`, `SameSite=lax` cookies for `access_token` & `refresh_token`), silent 401 token refresh, IP-based login rate limiting (5/min), account lockout (`SYSTEM_SETTINGS`), RBAC (`ROLES`, `PERMISSIONS`, `USER_ROLES`). |
+| **Frontend** | **Next.js 16.4.6** (App Router + Turbopack/Webpack), **React 19.3.0**, **TypeScript 5**, **Tailwind CSS 4.3.3**, **TanStack React Query 5.108.2**, **Recharts 3.11.0**, English + Khmer text and Light/Dark mode through the app's own providers (`src/app/providers`), **Lucide React 1.77.0**, **Sonner 2.0.8** (toast notifications). |
+| **Auth & Security** | Backend-for-Frontend (BFF) cookie proxy in Next.js (`httpOnly`, `SameSite=lax` cookies for `access_token` & `refresh_token`), silent 401 token refresh, login rate limiting per username (5/min), account lockout (`SYSTEM_SETTINGS`), RBAC (`ROLES`, `PERMISSIONS`, `USER_ROLES`). |
 | **Testing & Tooling** | `pytest >= 8.0.0`, `pytest-django >= 4.8.0`, Django `ExistingDBTestRunner`, **Playwright 1.65.1** (E2E), `openapi-typescript 7.13.0`. |
 
 ---
@@ -58,9 +58,239 @@ flowchart LR
 
 ---
 
-## 3. System Flows
+## 3. System Workflow & How to Use
 
-### 3.1 Authentication & Silent Refresh Flow
+Menu and button names are written as on screen, with the Khmer name beside them. To install and start the system, see [README.md](../README.md).
+
+### 3.1 Who Uses the System
+
+| Person | What they do | Where |
+| :--- | :--- | :--- |
+| **HR / administrator** | Prepares staff, forms and cycles; calculates, publishes, decides appeals, closes | *Performance review*, *Forms & surveys* and *Administration* menus |
+| **Manager** | Evaluates their staff, approves results, holds the discussion, sets goals | *My Evaluations*, *Team Reports* |
+| **Employee** | Evaluates themselves and colleagues, reads the result, acknowledges or appeals | *My Evaluations*, *My Results* |
+| **Survey guest** | Answers a shared form without an account | The link they receive |
+
+Teachers see *Student Reports* in place of *Team Reports*, limited to their own students. For HR the same page is called *Staff Reviews*.
+
+### 3.2 The Review Process at a Glance
+
+```mermaid
+flowchart TD
+    A["1. Prepare<br/>HR: staff, form, cycle"] --> B["2. Assign<br/>HR: each person gets their evaluations"]
+    B --> C["3. Evaluate<br/>Everyone: fill in and submit"]
+    C --> D["4. Calculate<br/>HR: scores and grades"]
+    D --> E["5. Approve<br/>Manager, or HR"]
+    E --> F["6. Publish<br/>HR: employees can see results"]
+    F --> G["7. Discuss<br/>Manager: talk and next goals"]
+    G --> H{"8. Employee decides"}
+    H -->|"Agrees"| I["Acknowledge"]
+    H -->|"Disagrees"| J["Appeal, then HR decides"]
+    J --> I
+    I --> K["9. Close<br/>HR: cycle finished"]
+    C -.->|"Answer needs correcting"| R["Request Revision"]
+    R -.-> C
+```
+
+*Review Cycles* always shows the next step of each cycle.
+
+### 3.3 Step by Step
+
+#### Step 1: Prepare (HR)
+1. **Departments** (នាយកដ្ឋាន): add the departments.
+2. **Users** (អ្នកប្រើប្រាស់) → **Add User**: give each employee a department **and a manager**. The manager decides who evaluates whom, so check this first.
+   Anyone chosen as a manager gets the *Team Reports* menu automatically.
+3. **Forms** (ទម្រង់វាយតម្លៃ) → **New form**: add sections and questions, then press **Publish** (ផ្សាយ). A review form needs at least one scored rating question.
+4. **Review Cycles** (វដ្តវាយតម្លៃ): create a cycle with its dates. Choose a form and weight for each group, and the departments taking part. With no department ticked, every department takes part.
+
+| Group | Who evaluates | Suggested weight |
+| :--- | :--- | :--- |
+| Self | The employee | 30 |
+| Manager | The direct manager | 70 |
+| Peer (optional) | Up to 5 colleagues with the same manager | 20 |
+| Subordinate (optional) | The people this person manages | 20 |
+
+Weights do not need to add up to 100. See [How the Score Is Calculated](#34-how-the-score-is-calculated).
+
+#### Step 2: Assign (HR)
+Press **Assign** (ចាត់តាំង). The system creates the evaluations, notifies every evaluator and opens the cycle.
+
+- Forms and departments cannot be changed after this.
+- If someone joins later, press **Assign** again. Only the missing evaluations are added.
+
+#### Step 3: Evaluate (everyone)
+1. Open **My Evaluations** (ការវាយតម្លៃរបស់ខ្ញុំ) → **Fill Evaluation**.
+2. Answer the questions. Answers are saved automatically every 10 seconds.
+3. Press **Submit Evaluation** (ដាក់ស្នើ). All required questions must be answered.
+
+After submitting, the evaluator cannot change the answers. A manager or HR can send an evaluation back with **Request Revision** (ស្នើកែសម្រួល) and a reason. Only HR can do this for peer and subordinate evaluations, because those are anonymous.
+
+HR presses **Remind** (រំលឹក) to notify people who have not submitted. Each person receives at most one reminder per cycle in 12 hours.
+
+#### Step 4: Calculate (HR)
+Press **Calculate** (គណនា). It is possible to calculate before everyone has answered, and to calculate again later. Results that are already adjusted or approved keep their score, so finish any revisions first.
+
+HR can change a score in **Scores & Appeals** (ពិន្ទុ និងការប្តឹងតវ៉ា) → **Adjust** (កែពិន្ទុ), with a reason. The old score, new score and reason are kept. A result that was already approved must then be approved again.
+
+#### Step 5: Approve (manager)
+Open **Team Reports** (របាយការណ៍ក្រុម) and press **Approve** (អនុម័ត). HR can approve in *Scores & Appeals* when an employee has no manager or the manager is away. Nobody can approve their own result.
+
+#### Step 6: Publish (HR)
+Press **Publish** (ប្រកាស). This works only when every calculated result is approved. Until then, employees cannot see their scores. Employees and their managers are notified, and the cycle stops accepting answers.
+
+#### Step 7: Discuss (manager)
+After meeting the employee, open **Discussion & Goals** (ពិភាក្សា និងគោលដៅ) from *Team Reports*. Record the meeting date, what was discussed and the next goals. The employee or the manager can update goal progress later.
+
+#### Step 8: Acknowledge or appeal (employee)
+Open **My Results** (លទ្ធផលរបស់ខ្ញុំ) and choose one:
+
+- **Acknowledge Result** (ទទួលស្គាល់លទ្ធផល): accepts the result. An employee who has a manager can do this only after the discussion is recorded.
+- **Appeal Result** (ប្តឹងតវ៉ា): asks HR to look again, with a reason of at least 10 characters. This is possible before the discussion, but only once per result and not after acknowledging.
+
+HR answers in *Scores & Appeals* → **Decide Appeal** (សម្រេចការប្តឹង):
+
+| HR's decision | What happens |
+| :--- | :--- |
+| Accept, with a new score | The corrected score is published at once |
+| Reject, with a reason | The score stays the same |
+
+The employee is notified either way and can then acknowledge.
+
+#### Step 9: Close (HR)
+Press **Close Cycle** (បិទវដ្ត). Every appeal must be decided first. Closing does not wait for employees who have not acknowledged, and they can no longer appeal afterwards.
+
+### 3.4 How the Score Is Calculated
+
+1. **Each evaluation:** ratings are averaged by question weight, then by section weight.
+2. **Each group:** evaluations from the same group are averaged.
+3. **Final score:** groups are combined by their weight. A group without a score is left out and the others share its weight.
+
+Example with Self 30 and Manager 70:
+
+```text
+Self 4.00, Manager 4.50
+(4.00 × 30 + 4.50 × 70) ÷ (30 + 70) = 4.35  →  grade B
+```
+
+| Grade | Score | Meaning |
+| :--- | :--- | :--- |
+| A | 4.50 and above | Outstanding |
+| B | 3.50 to below 4.50 | Exceeds expectations |
+| C | 2.50 to below 3.50 | Meets expectations |
+| D | 1.50 to below 2.50 | Needs improvement |
+| E | Below 1.50 | Unsatisfactory |
+
+**Anonymity:** peer and subordinate scores are hidden, and do not count, until 3 people in that group have answered. A system administrator can change this number in **System** (ប្រព័ន្ធ). Only HR can see who wrote a peer or subordinate evaluation.
+
+### 3.5 Surveys by Link
+
+A survey collects answers outside the review process. It has no approval or appeal.
+
+1. Any signed-in user opens **Forms** → **New form**, adds questions and presses **Publish**.
+2. Press **Share link** (ចែករំលែក) and send the link.
+3. Anyone with the link can answer, with or without an account.
+4. The owner reads the answers in *My Evaluations* and *My Results*. HR and teachers can also use **Reports** (របាយការណ៍), which exports to CSV or PDF.
+
+To stop collecting answers, press **Unpublish** (ឈប់ផ្សាយ). The link then refuses new answers, and answers already received are kept. Publishing again reopens the same link. The owner and HR can still preview an unpublished form.
+
+### 3.6 Status Reference
+
+**Review cycle** (`EVALUATION_CYCLES.STATUS`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: Create
+    DRAFT --> OPEN: Assign
+    OPEN --> PUBLISHED: Publish
+    PUBLISHED --> CLOSED: Close Cycle
+    CLOSED --> [*]
+```
+
+**Evaluation** (`EVALUATIONS.STATUS`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: Assigned
+    DRAFT --> SUBMITTED: Submit
+    SUBMITTED --> RETURNED: Request Revision
+    RETURNED --> SUBMITTED: Submit again
+```
+
+**Result** (`EVALUATION_RESULTS.STATUS`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> CALCULATED: Calculate
+    CALCULATED --> CALIBRATED: Adjust
+    CALCULATED --> APPROVED: Approve
+    CALIBRATED --> APPROVED: Approve
+    APPROVED --> CALIBRATED: Adjust again
+    APPROVED --> PUBLISHED: Publish
+    PUBLISHED --> DISPUTED: Appeal
+    DISPUTED --> PUBLISHED: HR decides
+```
+
+A result stays `DRAFT` while it has no usable score. Acknowledging does not change the status; it fills in `ACKNOWLEDGED_AT`.
+
+### 3.7 What Each Action Runs
+
+| Action | API (`/api/v1`) | Oracle | Main tables |
+| :--- | :--- | :--- | :--- |
+| Assign | `POST /cycles/<id>/generate-assignments/` | `generate_assignments` | `EVALUATION_ASSIGNMENTS` |
+| Remind | `POST /cycles/<id>/remind/` | | `NOTIFICATIONS` |
+| Save draft | `PUT /evaluations/<id>/answers/` | | `EVALUATION_ANSWERS` |
+| Submit | `POST /evaluations/<id>/submit/` | `submit_evaluation` | `EVALUATIONS`, `EVALUATION_SECTION_SCORES` |
+| Request Revision | `POST /evaluations/<id>/request-revision/` | | `EVALUATIONS`, `EVALUATION_COMMENTS` |
+| Calculate | `POST /cycles/<id>/calculate-results/` | `calculate_results` | `EVALUATION_RESULTS`, `COMPETENCY_RESULTS` |
+| Adjust, or accept an appeal | `POST /calibration/adjust/` | `apply_calibration` | `CALIBRATION_ADJUSTMENTS`, `APPEALS` |
+| Approve | `POST /results/<id>/approve/` | | `RESULT_APPROVALS` |
+| Publish | `POST /cycles/<id>/publish-results/` | `publish_results` | `EVALUATION_RESULTS`, `NOTIFICATIONS` |
+| Record discussion | `PUT /results/<id>/discussion/` | | `ONE_ON_ONE_MEETINGS`, `GOALS` |
+| Acknowledge | `POST /results/<id>/acknowledge/` | | `EVALUATION_RESULTS` |
+| Appeal | `POST /results/<id>/appeal/` | | `APPEALS` |
+| Reject an appeal | `POST /results/<id>/appeal/reject/` | | `APPEALS` |
+| Close Cycle | `POST /cycles/<id>/close/` | | `EVALUATION_CYCLES` |
+
+The Oracle procedures are in the package `SORNTOLA.PKG_EVALUATION`.
+
+### 3.8 When an Action Is Refused
+
+| Message or problem | What to do |
+| :--- | :--- |
+| "Choose the evaluation forms for this cycle first" | Open **Forms & departments** on the cycle and choose a form |
+| "No assignments could be created" | Give employees a department and a manager in *Users* |
+| "required question(s) are not answered" | Answer the questions marked *Required*. Earlier answers are still saved |
+| "result(s) are not approved yet" | The managers named in the message approve in *Team Reports*, or HR approves in *Scores & Appeals* |
+| "Your manager must first record the discussion" | The manager completes step 7 |
+| "appeal(s) are still open" | HR decides them in *Scores & Appeals* |
+| "Not enough answers yet" beside a result | Wait for more answers, then calculate again |
+| A manager has no *Team Reports* menu | Choose them as the manager of at least one employee in *Users*; they then reload the page |
+| An employee cannot see their result | It is not published yet. Complete steps 5 and 6 |
+
+### 3.9 Test Results
+
+Last full run: 20 December 2026, on Linux with Oracle Database Free in Docker.
+
+| Test | Result |
+| :--- | :--- |
+| API tests (`manage.py test apps`) | 51 of 51 passed |
+| Browser tests (`npm run test:e2e`) | 13 of 13 passed |
+
+The browser tests run the whole process with one HR user, one manager, one employee and three peers:
+
+| Steps | What was checked |
+| :--- | :--- |
+| 1–2 | HR creates a department, staff, a form with every question type and a cycle, then assigns all four groups |
+| 3 | Self, manager, peer and subordinate evaluations are filled in and submitted |
+| 4–6 | HR adjusts a score, the manager approves and HR publishes |
+| 7 | The manager records the discussion and the next goals |
+| 8–9 | One appeal is rejected and one accepted, results are acknowledged and the cycle is closed |
+| Survey | A guest answer does not change the review score; unpublishing closes the link and publishing reopens it |
+| Manager menu | A manager without the *Manager* role still gets *Team Reports* |
+
+Not tested: Windows and macOS. How to run the tests is in [README.md](../README.md#tests).
+
+### 3.10 Sign-in and Session Refresh
 ```mermaid
 sequenceDiagram
     participant U as User Browser
@@ -82,25 +312,7 @@ sequenceDiagram
     end
 ```
 
-### 3.2 End-to-End Evaluation Lifecycle Flow
-```mermaid
-flowchart TD
-    A["1. Admin creates Evaluation Form & Questions (EVALUATION_FORMS -> FORM_SECTIONS -> FORM_QUESTIONS)"] --> B["2. Admin creates Cycle & Scope (EVALUATION_CYCLES, CYCLE_SCOPES, CYCLE_FORMS)"]
-    B --> C["3. Admin triggers Generate Assignments -> PKG_EVALUATION.generate_assignments"]
-    C --> D["4. EVALUATION_ASSIGNMENTS created (SELF, MANAGER, PEER, SUBORDINATE, STUDENT)"]
-    D --> E["5. Evaluator fills form (/my-evaluations/[id]): 10s autosave to EVALUATION_ANSWERS"]
-    E --> F["6. Evaluator submits -> PKG_EVALUATION.submit_evaluation (locks evaluation, computes section scores)"]
-    F --> G["7. Admin runs Calculate Results -> PKG_EVALUATION.calculate_results (populates EVALUATION_RESULTS & COMPETENCY_RESULTS)"]
-    G --> H["8. Calibration Board (/admin/calibration) -> PKG_EVALUATION.apply_calibration (CALIBRATION_ADJUSTMENTS)"]
-    H --> I["9. Manager/Approver reviews -> RESULT_APPROVALS & WORKFLOW_STEPS"]
-    I --> J["10. Admin publishes -> PKG_EVALUATION.publish_results (status=PUBLISHED, notifies evaluatees)"]
-    J --> K["11. Evaluatee views /my-results/[id] -> Acknowledge or File Appeal (APPEALS)"]
-```
-
-### 3.3 Other Core Module Flows
-- **Public / Guest Survey Flow (`/serve/forms/[id]`)**: Unauthenticated or external users fetch published form structure via `GET /api/v1/public/forms/<id>/` and submit responses via `POST /api/v1/public/forms/<id>/submit/`, creating guest assignment/evaluation records.
-- **Goals & OKRs Flow (`/goals`)**: Users create objectives/key results (`GOALS`, supporting `OBJECTIVE`, `KEY_RESULT`, `KPI`, `TASK`), log progress (`GOAL_UPDATES`), create post-review action items (`DEVELOPMENT_PLANS`), and schedule 1-on-1 check-ins (`ONE_ON_ONE_MEETINGS`).
-- **Profile & BLOB Avatar Flow (`/profile`)**: Users upload an image (`POST /api/v1/users/<id>/avatar/`) stored directly as binary `BLOB` in `USER_AVATARS` (1-to-1 per user). Reads (`GET /api/v1/users/<id>/avatar/`) stream binary bytes with MD5 `ETag` and `Cache-Control: private, max-age=3600`.
+The sign-in lasts 60 minutes and renews itself for up to 7 days. Five wrong passwords lock the account for 15 minutes; HR can press **Unlock** in *Users*.
 
 ---
 
@@ -851,12 +1063,16 @@ erDiagram
 #### Accounts & Authentication (`apps.accounts`)
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/login/` | JWT login (rate-limited 5/min/IP, enforces lockout policy). |
+| `POST` | `/api/v1/auth/login/` | JWT login (rate-limited 5/min per username, enforces lockout policy). |
 | `POST` | `/api/v1/auth/register/` | User self-registration. |
 | `POST` | `/api/v1/auth/refresh/` | Refresh JWT access token. |
 | `POST` | `/api/v1/auth/change-password/` | Authenticated password change. |
 | `GET, PATCH` | `/api/v1/users/me/` | Get or update current user profile (`first_name`, `last_name`, Khmer names, `phone`, `language`, `timezone`). |
-| `GET` | `/api/v1/users/` | List users (with filtering/search). |
+| `GET` | `/api/v1/teachers/` | List active teachers. |
+| `GET` | `/api/v1/admin/users/meta/` | Choices for the user form (admin). |
+| `GET, POST` | `/api/v1/admin/users/` | List (with filtering/search) or create users (admin). |
+| `PATCH, DELETE` | `/api/v1/admin/users/<int:pk>/` | Update or delete a user (admin). |
+| `POST` | `/api/v1/admin/users/<int:pk>/unlock/` | Unlock an account after failed logins (admin). |
 | `GET, POST` | `/api/v1/users/<int:pk>/avatar/` | Stream user avatar BLOB (`ETag` + `Cache-Control`) or upload/replace avatar image (<= 2MB JPEG/PNG/WebP). |
 
 #### Evaluations (`apps.evaluations`)
@@ -873,11 +1089,11 @@ erDiagram
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/results/my/` | List current user's evaluation results. |
-| `POST` | `/api/v1/results/my/generate/` | Trigger result generation for current user's submitted evaluations. |
 | `GET` | `/api/v1/results/team/` | List subordinates' results for managers/admins. |
 | `GET` | `/api/v1/results/<int:pk>/` | Detailed result breakdown, competency scores, and anonymity enforcement. |
 | `POST` | `/api/v1/results/<int:pk>/acknowledge/` | Employee acknowledges published result. |
 | `POST` | `/api/v1/results/<int:pk>/appeal/` | Employee files an appeal (`APPEALS`). |
+| `POST` | `/api/v1/results/<int:pk>/appeal/reject/` | HR rejects an appeal with a reason; the score is unchanged. |
 | `POST` | `/api/v1/results/<int:pk>/approve/` | Manager/approver approves a result workflow step (`RESULT_APPROVALS`). |
 | `GET` | `/api/v1/calibration/results/` | List cycle results for Calibration Board. |
 | `POST` | `/api/v1/calibration/adjust/` | Apply score calibration via `PKG_EVALUATION.apply_calibration`. |
@@ -886,8 +1102,9 @@ erDiagram
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET, POST` | `/api/v1/cycles/` | List or create evaluation cycles. |
-| `GET, PATCH, DELETE` | `/api/v1/cycles/<int:pk>/` | Retrieve, update, or delete an evaluation cycle. |
+| `GET, PUT, DELETE` | `/api/v1/cycles/<int:pk>/` | Retrieve, update, or delete an evaluation cycle. |
 | `POST` | `/api/v1/cycles/<int:pk>/generate-assignments/` | Execute `PKG_EVALUATION.generate_assignments(cycle_id)`. |
+| `POST` | `/api/v1/cycles/<int:pk>/remind/` | Notify evaluators who have not submitted (at most once in 12 hours each). |
 | `POST` | `/api/v1/cycles/<int:pk>/calculate-results/` | Execute `PKG_EVALUATION.calculate_results(cycle_id)`. |
 | `POST` | `/api/v1/cycles/<int:pk>/publish-results/` | Execute `PKG_EVALUATION.publish_results(cycle_id)`. |
 | `POST` | `/api/v1/cycles/<int:pk>/close/` | Close an evaluation cycle. |
@@ -898,23 +1115,29 @@ erDiagram
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET, POST` | `/api/v1/forms/` | List or create evaluation forms. |
-| `GET, PATCH, DELETE` | `/api/v1/forms/<int:pk>/` | Retrieve, update, publish, or delete a form. |
+| `GET, PUT, PATCH, DELETE` | `/api/v1/forms/<int:pk>/` | Retrieve, update, publish, or delete a form. |
 | `POST` | `/api/v1/forms/<int:pk>/sections/` | Add a section to a form (`FORM_SECTIONS`). |
-| `PATCH, DELETE` | `/api/v1/sections/<int:pk>/` | Update or delete a form section. |
+| `DELETE` | `/api/v1/sections/<int:pk>/` | Delete a form section. |
 | `POST` | `/api/v1/sections/<int:pk>/questions/` | Add a question to a section (`FORM_QUESTIONS`). |
-| `PATCH, DELETE` | `/api/v1/questions/<int:pk>/` | Update or delete a question. |
+| `DELETE` | `/api/v1/questions/<int:pk>/` | Delete a question. |
 | `GET` | `/api/v1/competencies/` | List competencies (`COMPETENCIES`). |
 | `GET` | `/api/v1/rating-scales/` | List rating scales and levels (`RATING_SCALES`, `RATING_SCALE_LEVELS`). |
-| `GET` | `/api/v1/public/forms/<int:pk>/` | Public endpoint to load a published form (`/serve/forms/[id]`). |
-| `POST` | `/api/v1/public/forms/<int:pk>/submit/` | Public endpoint to submit a guest/external form response. |
+| `GET` | `/api/v1/public/forms/<int:pk>/` | Public endpoint to load a published form (`/serve/forms/[id]`). Unpublished forms return 403, except to their owner and HR. |
+| `POST` | `/api/v1/public/forms/<int:pk>/submit/` | Public endpoint to submit a guest/external form response. Published forms only. |
 
-#### Goals, Development Plans & 1-on-1 Meetings (`apps.goals`)
+#### Discussion & Goals (`apps.development`)
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET, POST` | `/api/v1/goals/` | List or create user goals / OKRs (`GOALS`). |
-| `GET, PATCH, DELETE` | `/api/v1/goals/<int:pk>/` | Retrieve, update progress, or delete a goal (`GOAL_UPDATES`). |
-| `GET, POST` | `/api/v1/development-plans/` | List or create post-evaluation development plans (`DEVELOPMENT_PLANS`). |
-| `GET, POST` | `/api/v1/meetings/` | List or schedule 1-on-1 meetings (`ONE_ON_ONE_MEETINGS`). |
+| `GET, PUT` | `/api/v1/results/<int:pk>/discussion/` | Read or record the manager's discussion and the agreed goals (`ONE_ON_ONE_MEETINGS`, `GOALS`). |
+| `PATCH` | `/api/v1/goals/<int:pk>/` | Update goal progress (`GOAL_UPDATES`). |
+
+#### Organization (`apps.organization`)
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET, POST` | `/api/v1/org-units/` | List or create departments (admin). |
+| `GET, PUT, PATCH` | `/api/v1/org-units/<int:pk>/` | Retrieve or update a department (admin). |
+| `GET, POST` | `/api/v1/positions/` | List or create positions (admin). |
+| `GET, PUT, PATCH` | `/api/v1/positions/<int:pk>/` | Retrieve or update a position (admin). |
 
 #### Reports & Analytics (`apps.reports`)
 | Method | Endpoint | Purpose |
@@ -943,4 +1166,4 @@ erDiagram
 2. **PL/SQL Scoring Delegation**: Business-critical scoring, assignment generation, calibration, and result publishing execute atomically inside `SORNTOLA.PKG_EVALUATION` via `OracleEvaluationProcs`.
 3. **N+1 Query Elimination & BLOB Deferral**: Endpoints use `.select_related()` / `.prefetch_related()` and defer heavy `BLOB` columns (`USER_AVATARS.IMAGE_DATA`, `ATTACHMENTS.FILE_DATA`) from list queries, serving binaries only on dedicated streaming endpoints with MD5 `ETag` headers.
 4. **BFF Cookie Security**: JWT tokens remain strictly server-side/cookie-bound (`httpOnly`), invisible to client-side JS (`localStorage`), with transparent 401 refresh in `/api/proxy/[...path]`.
-5. **Bilingual & Theme Support**: Full English (`en`) and Khmer (`km`) static UI + database bilingual columns (`*_KM`), paired with unified light/dark theming via Tailwind CSS & `next-themes`.
+5. **Bilingual & Theme Support**: Full English (`en`) and Khmer (`km`) static UI + database bilingual columns (`*_KM`), paired with unified light/dark theming via Tailwind CSS and the app's theme provider.

@@ -6,17 +6,22 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from django.http import HttpResponse, Http404
+from apps.audit.services import log_action
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from apps.accounts.models import User, UserAvatar
 from apps.accounts.serializers import (
     CustomTokenObtainPairSerializer,
     UserProfileSerializer,
-    UserSummarySerializer,
     UserRegisterSerializer
 )
 
-@method_decorator(ratelimit(key='ip', rate='5/m', method='POST', block=True), name='post')
+def login_username_key(group, request):
+    # All web logins reach Django from the Next.js server's address, so an IP key
+    # would make every user share one limit. Count attempts per account instead.
+    return str(request.data.get('username') or '').strip().lower() or 'missing-username'
+
+@method_decorator(ratelimit(key=login_username_key, rate='5/m', method='POST', block=True), name='post')
 class CustomLoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
@@ -63,12 +68,6 @@ class CurrentUserProfileView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         return self.request.user
 
-class UserListView(generics.ListAPIView):
-    queryset = User.objects.filter(is_active=True).prefetch_related('memberships__org_unit', 'memberships__position').order_by('last_name', 'first_name')
-    serializer_class = UserSummarySerializer
-    permission_classes = [IsAuthenticated]
-
-
 class TeacherListView(APIView):
     """Returns active teachers so students can select their own teacher."""
     permission_classes = [IsAuthenticated]
@@ -105,7 +104,8 @@ class UserAvatarView(APIView):
         try:
             avatar = UserAvatar.objects.only('id', 'image_data', 'mime_type', 'updated_at').get(user_id=pk)
         except UserAvatar.DoesNotExist:
-            raise Http404("Avatar not found for this user.")
+            # No photo is the normal case: the page then shows the person's initials
+            return Response(status=status.HTTP_204_NO_CONTENT)
 
         raw_bytes = bytes(avatar.image_data)
         etag = f'"{hashlib.md5(raw_bytes).hexdigest()}"'
@@ -298,6 +298,7 @@ class AdminUserListCreateView(APIView):
                 )
 
         user = User.objects.prefetch_related('user_roles__role', 'memberships__org_unit', 'memberships__position', 'memberships__manager').get(pk=user.pk)
+        log_action(request, 'CREATE_USER', 'USER', user.id, username=user.username)
         return Response(AdminUserListSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
@@ -315,6 +316,9 @@ class AdminUserDetailView(APIView):
 
         user = get_object_or_404(User, pk=pk)
         data = request.data
+
+        if user.is_superuser and not request.user.is_superuser:
+            return Response({"detail": "Only a superuser can change a superuser account."}, status=status.HTTP_403_FORBIDDEN)
 
         if user.id == request.user.id and data.get('is_active') is False:
             return Response({"detail": "You cannot deactivate your own account."}, status=status.HTTP_400_BAD_REQUEST)
@@ -385,6 +389,8 @@ class AdminUserDetailView(APIView):
                         )
 
         user = User.objects.prefetch_related('user_roles__role', 'memberships__org_unit', 'memberships__position', 'memberships__manager').get(pk=user.pk)
+        log_action(request, 'UPDATE_USER', 'USER', user.id, username=user.username,
+                   fields=sorted(k for k in data if k != 'password'), password_reset=bool(new_password))
         return Response(AdminUserListSerializer(user).data)
 
     def delete(self, request, pk):
@@ -402,6 +408,7 @@ class AdminUserDetailView(APIView):
         if user.is_superuser and not request.user.is_superuser:
             return Response({"detail": "Only a superuser can delete a superuser account."}, status=status.HTTP_403_FORBIDDEN)
 
+        log_action(request, 'DELETE_USER', 'USER', user.id, username=user.username)
         try:
             with transaction.atomic():
                 UserAvatar.objects.filter(user=user).delete()

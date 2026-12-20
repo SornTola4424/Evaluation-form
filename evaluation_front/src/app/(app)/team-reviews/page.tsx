@@ -2,23 +2,15 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import {
-  Users,
-  CheckCircle2,
-  Clock,
-  Award,
-  ChevronRight,
-  ThumbsUp,
-  FileText,
-  AlertCircle,
-  Loader2,
-  Send
-} from "lucide-react";
+import { ChevronRight, Loader2, ThumbsUp, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth, useLanguage } from "@/app/providers";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { isAdminUser, relationshipLabel } from "@/lib/labels";
 
 interface TeamAssignment {
-  id: number;
+  id: number | null; // null when the evaluator is anonymous
+  cycle_id: number;
   cycle_name: string;
   evaluatee_id: number;
   evaluatee_name: string;
@@ -34,12 +26,13 @@ interface TeamAssignment {
 
 interface TeamResult {
   id: number;
+  cycle_id: number;
   cycle_name: string;
   evaluatee_id: number;
   evaluatee_name: string;
   calculated_score: string;
   calibrated_score: string | null;
-  final_score: string;
+  final_score: string | null;
   final_grade: string;
   color_hex: string;
   status: string;
@@ -50,12 +43,15 @@ export default function TeamReviewsPage() {
   const { user } = useAuth();
   const { t } = useLanguage();
   const userRoles = user?.roles || [];
-  const isAdmin = Boolean(user?.is_superuser || user?.is_staff || userRoles.includes("ADMIN") || userRoles.includes("SUPER_ADMIN") || userRoles.includes("HR_ADMIN"));
+  const isAdmin = isAdminUser(user);
+  const isTeacher = !isAdmin && (user?.user_type === "TEACHER" || userRoles.includes("TEACHER"));
 
   const [assignments, setAssignments] = useState<TeamAssignment[]>([]);
   const [results, setResults] = useState<TeamResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"ASSIGNMENTS" | "RESULTS">("ASSIGNMENTS");
+  const [cycle, setCycle] = useState(""); // "" until the user picks one: then the newest cycle
+  const [search, setSearch] = useState("");
   const [approvingId, setApprovingId] = useState<number | null>(null);
 
   // Revision Dialog state
@@ -74,14 +70,16 @@ export default function TeamReviewsPage() {
       if (aRes.ok) setAssignments(await aRes.json());
       if (rRes.ok) setResults(await rRes.json());
     } catch {
-      toast.error("Failed to load team evaluation data");
+      toast.error(t("Failed to load team evaluation data", "ទាញទិន្នន័យក្រុមមិនបាន"));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sets state only after the request returns
     loadData();
+    if (new URLSearchParams(window.location.search).get("tab") === "results") setActiveTab("RESULTS");
   }, []);
 
   const handleApproveResult = async (resultId: number) => {
@@ -100,7 +98,7 @@ export default function TeamReviewsPage() {
         toast.error(data.error || "Approval failed");
       }
     } catch {
-      toast.error("Error approving result");
+      toast.error(t("Error approving result", "អនុម័តលទ្ធផលមិនបាន"));
     } finally {
       setApprovingId(null);
     }
@@ -126,140 +124,118 @@ export default function TeamReviewsPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        toast.success("Evaluation returned for revision successfully.");
+        toast.success(t("Evaluation returned for revision successfully.", "បានផ្ញើត្រឡប់ឲ្យកែសម្រួល។"));
         setRevisionModalOpen(false);
         loadData();
       } else {
-        toast.error(data.detail || "Failed to request revision");
+        toast.error(data.detail || data.error || "Failed to request revision");
       }
     } catch {
-      toast.error("Error requesting revision");
+      toast.error(t("Error requesting revision", "ស្នើឲ្យកែមិនបាន"));
     } finally {
       setSubmittingRevision(false);
     }
   };
 
-  // Metrics
-  const pendingCount = assignments.filter((a) => a.status === "PENDING" || a.evaluation_status === "DRAFT").length;
-  const completedCount = assignments.filter((a) => a.status === "COMPLETED" || a.evaluation_status === "SUBMITTED").length;
-  const avgScore = results.length
-    ? (results.reduce((acc, r) => acc + parseFloat(r.final_score || "0"), 0) / results.length).toFixed(2)
-    : "N/A";
+  const cycleNames = new Map(
+    [...assignments, ...results].map((row) => [String(row.cycle_id), row.cycle_name] as const)
+  );
+  const cycleOptions = [...cycleNames].sort((a, b) => Number(b[0]) - Number(a[0]));
+  const selectedCycle = cycle || cycleOptions[0]?.[0] || "ALL";
+  const matches = (row: { cycle_id: number; evaluatee_name: string }) =>
+    (selectedCycle === "ALL" || String(row.cycle_id) === selectedCycle) &&
+    row.evaluatee_name.toLowerCase().includes(search.trim().toLowerCase());
+  const isSubmitted = (a: TeamAssignment) => a.evaluation_status === "SUBMITTED" || a.evaluation_status === "LOCKED";
+  const shownAssignments = assignments
+    .filter(matches)
+    .sort((a, b) => a.evaluatee_name.localeCompare(b.evaluatee_name));
+  const shownResults = results.filter(matches);
+  const submittedCount = shownAssignments.filter(isSubmitted).length;
+  const toApprove = shownResults.filter((r) => r.status === "CALCULATED" || r.status === "CALIBRATED").length;
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
+    <div className="space-y-6">
       <div>
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {isAdmin
-              ? t("Teacher Reports & Evaluations", "របាយការណ៍ និងការវាយតម្លៃគ្រូបង្រៀន")
-              : t("Student Reports & Evaluations", "របាយការណ៍ និងការវាយតម្លៃសិស្សនិស្សិត")}
-          </h1>
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400">
-            {isAdmin ? t("Admin View (All Teachers)", "ទិដ្ឋភាពអ្នកគ្រប់គ្រង (គ្រូបង្រៀនទាំងអស់)") : t("Teacher View (My Students)", "ទិដ្ឋភាពគ្រូបង្រៀន (សិស្សរបស់ខ្ញុំ)")}
-          </span>
-        </div>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
           {isAdmin
-            ? t("View all teacher evaluation progress, review feedback, and approve teacher scoring workflows.", "ពិនិត្យវឌ្ឍនភាព និងរបាយការណ៍វាយតម្លៃរបស់គ្រូបង្រៀនទាំងអស់។")
-            : t("View your assigned students' evaluation progress, review assessments, and inspect student result reports.", "ពិនិត្យវឌ្ឍនភាព និងរបាយការណ៍វាយតម្លៃរបស់សិស្សដែលបានជ្រើសរើសអ្នកជាគ្រូបង្រៀន។")}
+            ? t("Staff Reviews", "ការវាយតម្លៃបុគ្គលិក")
+            : isTeacher ? t("Student Reports", "របាយការណ៍សិស្ស") : t("Team Reports", "របាយការណ៍ក្រុម")}
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          {t("Follow the evaluations, approve results and record discussions.", "តាមដានការវាយតម្លៃ អនុម័តលទ្ធផល និងកត់ត្រាការពិភាក្សា។")}
         </p>
       </div>
 
-      {/* Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center shrink-0">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-medium text-slate-500">Team Reviews</span>
-            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">{assignments.length}</h3>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center shrink-0">
-            <Clock className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-medium text-slate-500">Pending Actions</span>
-            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">{pendingCount}</h3>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-green-50 dark:bg-green-950/50 text-green-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-medium text-slate-500">Submitted</span>
-            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">{completedCount}</h3>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 flex items-center justify-center shrink-0">
-            <Award className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-medium text-slate-500">Team Avg Score</span>
-            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">{avgScore}</h3>
-          </div>
-        </div>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <select
+          aria-label={t("Cycle", "វដ្ត")}
+          value={selectedCycle}
+          onChange={(e) => setCycle(e.target.value)}
+          className="sm:w-72 px-3 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+        >
+          {cycleOptions.map(([key, label]) => (
+            <option key={key} value={key}>{label}</option>
+          ))}
+          <option value="ALL">{t("All cycles", "គ្រប់វដ្ត")}</option>
+        </select>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t("Search by name", "ស្វែងរកតាមឈ្មោះ")}
+          className="sm:w-64 px-3 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+        />
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-        <button
-          onClick={() => setActiveTab("ASSIGNMENTS")}
-          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            activeTab === "ASSIGNMENTS"
-              ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>Team Assignments ({assignments.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("RESULTS")}
-          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-            activeTab === "RESULTS"
-              ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
-        >
-          <Award className="w-4 h-4" />
-          <span>Results & Approvals ({results.length})</span>
-        </button>
+      <div className="flex gap-1 border-b border-slate-200 dark:border-slate-800">
+        {([
+          ["ASSIGNMENTS", `${t("Evaluations", "ការវាយតម្លៃ")} (${submittedCount}/${shownAssignments.length})`],
+          ["RESULTS", `${t("Results & Approvals", "លទ្ធផល និងការអនុម័ត")} (${shownResults.length})`],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setActiveTab(key)}
+            className={`px-3 sm:px-4 py-2.5 text-sm font-medium border-b-2 -mb-px ${
+              activeTab === key
+                ? "border-blue-600 text-blue-600 dark:text-blue-400"
+                : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            {label}
+            {key === "RESULTS" && toApprove > 0 && (
+              <span className="ml-2 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold">{toApprove}</span>
+            )}
+          </button>
+        ))}
       </div>
 
       {/* Content */}
       {loading ? (
         <div className="py-20 text-center text-slate-400">
           <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600 mb-2" />
-          <p className="text-sm">Loading team reviews...</p>
+          
         </div>
+      ) : (activeTab === "ASSIGNMENTS" ? shownAssignments : shownResults).length === 0 ? (
+        <p className="p-12 text-center text-sm text-slate-500 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
+          {search ? t("No one matches this name.", "រកមិនឃើញឈ្មោះនេះទេ។") : t("Nothing here yet.", "មិនទាន់មានទេ។")}
+        </p>
       ) : activeTab === "ASSIGNMENTS" ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase font-semibold">
                 <tr>
-                  <th className="py-3 px-4">Employee</th>
-                  <th className="py-3 px-4">Cycle</th>
-                  <th className="py-3 px-4">Relationship</th>
-                  <th className="py-3 px-4">Due Date</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
+                  <th className="py-3 px-4">{t("Employee", "បុគ្គលិក")}</th>
+                  <th className="py-3 px-4">{t("Cycle", "វដ្ត")}</th>
+                  <th className="py-3 px-4">{t("Evaluator", "អ្នកវាយតម្លៃ")}</th>
+                  <th className="py-3 px-4">{t("Due", "កាលកំណត់")}</th>
+                  <th className="py-3 px-4">{t("Status", "ស្ថានភាព")}</th>
+                  <th className="py-3 px-4 text-right">{t("Action", "សកម្មភាព")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {assignments.map((asg) => (
-                  <tr key={asg.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/40">
+                {shownAssignments.map((asg, i) => (
+                  <tr key={asg.id ?? `anonymous-${i}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/40">
                     <td className="py-3 px-4">
                       <span className="font-bold text-slate-900 dark:text-white block">{asg.evaluatee_name}</span>
                       <span className="text-[11px] text-slate-400">{asg.evaluatee_department}</span>
@@ -267,22 +243,13 @@ export default function TeamReviewsPage() {
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium">{asg.cycle_name}</td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
-                        {asg.relationship_type}
+                        {relationshipLabel(asg.relationship_type, t)}
                       </span>
+                      <span className="block text-[11px] text-slate-400 mt-0.5">{t("by", "ដោយ")} {asg.evaluator_name}</span>
                     </td>
                     <td className="py-3 px-4 text-slate-500">{asg.due_date}</td>
                     <td className="py-3 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                          asg.evaluation_status === "SUBMITTED"
-                            ? "bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-400"
-                            : asg.evaluation_status === "RETURNED"
-                            ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400"
-                            : "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400"
-                        }`}
-                      >
-                        {asg.evaluation_status === "RETURNED" ? "REVISION REQUESTED" : asg.evaluation_status}
-                      </span>
+                      <StatusBadge status={asg.evaluation_status} />
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-2">
@@ -291,7 +258,7 @@ export default function TeamReviewsPage() {
                             href={`/my-evaluations/${asg.evaluation_id}`}
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
                           >
-                            <span>Review</span>
+                            <span>{t("Open", "បើក")}</span>
                             <ChevronRight className="w-3.5 h-3.5" />
                           </Link>
                         )}
@@ -299,9 +266,9 @@ export default function TeamReviewsPage() {
                           <button
                             onClick={() => handleOpenRevisionModal(asg.evaluation_id!, asg.evaluatee_name)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-medium hover:bg-amber-100"
-                            title="Return evaluation for revision"
+                            title={t("Return evaluation for revision", "ផ្ញើត្រឡប់ឲ្យកែសម្រួល")}
                           >
-                            <span>Request Revision</span>
+                            <span>{t("Request Revision", "ស្នើកែសម្រួល")}</span>
                           </button>
                         )}
                       </div>
@@ -318,54 +285,51 @@ export default function TeamReviewsPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase font-semibold">
                 <tr>
-                  <th className="py-3 px-4">Employee</th>
-                  <th className="py-3 px-4">Cycle</th>
-                  <th className="py-3 px-4">Calculated Score</th>
-                  <th className="py-3 px-4">Final Score & Grade</th>
-                  <th className="py-3 px-4">Workflow Status</th>
-                  <th className="py-3 px-4 text-right">Approval Action</th>
+                  <th className="py-3 px-4">{t("Employee", "បុគ្គលិក")}</th>
+                  <th className="py-3 px-4">{t("Cycle", "វដ្ត")}</th>
+                  <th className="py-3 px-4">{t("Score", "ពិន្ទុ")}</th>
+                  <th className="py-3 px-4">{t("Status", "ស្ថានភាព")}</th>
+                  <th className="py-3 px-4 text-right">{t("Action", "សកម្មភាព")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {results.map((res) => (
+                {shownResults.map((res) => (
                   <tr key={res.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/40">
                     <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{res.evaluatee_name}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-300">{res.cycle_name}</td>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-300">
-                      {res.calculated_score}
-                    </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-slate-900 dark:text-white">{res.final_score}</span>
+                        <span className="font-mono font-bold text-slate-900 dark:text-white">{res.final_score === null ? "–" : Number(res.final_score).toFixed(2)}</span>
                         <span
                           className="px-2 py-0.5 rounded text-[11px] font-bold text-white shadow-xs"
                           style={{ backgroundColor: res.color_hex }}
                         >
-                          Grade {res.final_grade}
+                          {res.final_grade || "–"}
                         </span>
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                        {res.status}
-                      </span>
+                      <StatusBadge status={res.status} />
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {res.status !== "APPROVED" && res.status !== "PUBLISHED" ? (
+                      {res.status === "CALCULATED" || res.status === "CALIBRATED" ? (
                         <button
                           onClick={() => handleApproveResult(res.id)}
                           disabled={approvingId === res.id}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium text-xs disabled:opacity-50"
                         >
                           {approvingId === res.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ThumbsUp className="w-3.5 h-3.5" />}
-                          <span>Approve</span>
+                          <span>{t("Approve", "អនុម័ត")}</span>
                         </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-green-600 font-semibold text-xs">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Approved
-                        </span>
-                      )}
+                      ) : res.status === "PUBLISHED" && res.evaluatee_id !== user?.id ? (
+                        <Link
+                          href={`/my-results/${res.id}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs"
+                        >
+                          <span>{t("Discussion & Goals", "ពិភាក្សា និងគោលដៅ")}</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </Link>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -380,27 +344,27 @@ export default function TeamReviewsPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">Request Evaluation Revision</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">{t("Request Evaluation Revision", "ស្នើឲ្យកែសម្រួល")}</h3>
               <button onClick={() => setRevisionModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <AlertCircle className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <p className="text-xs text-slate-500">
-              You are requesting revision for <strong>{selectedEvalName}</strong>. Please enter clear feedback and guidance for the evaluator. The form will be unlocked for editing.
+              {t("You are requesting revision for", "អ្នកកំពុងស្នើឲ្យកែការវាយតម្លៃរបស់")} <strong>{selectedEvalName}</strong>{t(". Tell the evaluator what to change. They can then edit the form again.", "។ សូមប្រាប់អ្វីដែលត្រូវកែ។ អ្នកវាយតម្លៃនឹងអាចកែទម្រង់ម្តងទៀត។")}
             </p>
 
             <form onSubmit={handleSubmitRevision} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Revision Feedback & Reason (Required)
+                  {t("What should change? (required)", "ត្រូវកែអ្វី? (ចាំបាច់)")}
                 </label>
                 <textarea
                   required
                   rows={4}
                   value={revisionReason}
                   onChange={(e) => setRevisionReason(e.target.value)}
-                  placeholder="e.g. Please elaborate on section 2 ratings with specific quarterly project outcomes."
+                  placeholder={t("e.g. Please elaborate on section 2 ratings with specific quarterly project outcomes.", "ឧ. សូមបន្ថែមឧទាហរណ៍សម្រាប់ពិន្ទុផ្នែកទី 2។")}
                   className="w-full text-xs p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -411,7 +375,7 @@ export default function TeamReviewsPage() {
                   onClick={() => setRevisionModalOpen(false)}
                   className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
                 >
-                  Cancel
+                  {t("Cancel", "បោះបង់")}
                 </button>
                 <button
                   type="submit"
@@ -419,7 +383,7 @@ export default function TeamReviewsPage() {
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
                 >
                   {submittingRevision ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                  <span>Return for Revision</span>
+                  <span>{t("Return for Revision", "ផ្ញើត្រឡប់")}</span>
                 </button>
               </div>
             </form>

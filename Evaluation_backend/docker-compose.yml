@@ -1,0 +1,31 @@
+# Oracle Database Free for local development.
+# Run from this folder so Docker Compose reads the passwords from ./.env:
+#   docker compose up -d
+name: evaluation
+
+services:
+  oracle:
+    image: gvenzl/oracle-free:latest
+    container_name: evaluation-oracle
+    environment:
+      # SYS / SYSTEM password
+      ORACLE_PASSWORD: ${ORACLE_SYS_PASSWORD:?Set ORACLE_SYS_PASSWORD in Evaluation_backend/.env}
+      # Application schema, created in FREEPDB1 on first start
+      APP_USER: SORNTOLA
+      APP_USER_PASSWORD: ${ORACLE_PASSWORD:?Set ORACLE_PASSWORD in Evaluation_backend/.env}
+    ports:
+      - "127.0.0.1:${ORACLE_PORT:-1522}:1521"
+    volumes:
+      - evaluation-oracle-data:/opt/oracle/oradata
+      # Scripts here run only once, when the volume is empty
+      - ../database/docker-init:/container-entrypoint-initdb.d:ro
+      - ../database/oracle_evaluation_schema.sql:/schema/oracle_evaluation_schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+volumes:
+  evaluation-oracle-data:

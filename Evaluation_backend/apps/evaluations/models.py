@@ -125,9 +125,9 @@ class EvaluationComment(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     evaluation = models.ForeignKey(Evaluation, on_delete=models.DO_NOTHING, db_column='evaluation_id', related_name='comments')
     author = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='author_id')
-    comment_type = models.CharField(max_length=30, default='GENERAL')
-    comment_text = models.TextField()
-    is_private = models.BooleanField(default=False)
+    body = models.TextField()
+    # INTERNAL comments are never shown to the person being evaluated
+    visibility = models.CharField(max_length=20, default='INTERNAL')
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:

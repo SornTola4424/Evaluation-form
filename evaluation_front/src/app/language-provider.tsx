@@ -15,7 +15,7 @@ const LanguageContext = createContext<LanguageContextType>({
   locale: "en",
   setLocale: () => {},
   toggleLanguage: () => {},
-  t: (en, _km) => en,
+  t: (en) => en,
 });
 
 export const useLanguage = () => useContext(LanguageContext);
@@ -27,6 +27,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     // Read from cookie or localStorage
     const saved = localStorage.getItem("NEXT_LOCALE") as Locale | null;
     if (saved === "en" || saved === "km") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the saved choice only exists in the browser
       setLocaleState(saved);
       document.cookie = `NEXT_LOCALE=${saved}; path=/; max-age=31536000`;
     } else {
@@ -36,6 +37,10 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const setLocale = (newLocale: Locale) => {
     setLocaleState(newLocale);

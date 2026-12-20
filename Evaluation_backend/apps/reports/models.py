@@ -6,9 +6,9 @@ class ReportSnapshot(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
     cycle = models.ForeignKey('cycles.EvaluationCycle', on_delete=models.DO_NOTHING, db_column='cycle_id', related_name='snapshots')
     report_type = models.CharField(max_length=50)
-    snapshot_data = models.JSONField()
+    snapshot_data = models.JSONField(db_column='payload')
     generated_by = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='generated_by')
-    created_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(default=timezone.now, db_column='generated_at')
 
     class Meta:
         managed = False

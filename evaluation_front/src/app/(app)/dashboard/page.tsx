@@ -1,686 +1,276 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import {
-  ClipboardCheck,
-  Calendar,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  CheckCircle2,
-  Eye,
-  ArrowUpRight,
-} from "lucide-react";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  Tooltip,
-  Cell,
-  LabelList,
-} from "recharts";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, CheckCircle2, ClipboardList, RotateCw, ThumbsUp } from "lucide-react";
 import { useAuth, useLanguage } from "@/app/providers";
+import { Galaxy } from "@/components/welcome/galaxy";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { isAdminUser, isSurveyCode, relationshipLabel } from "@/lib/labels";
+import { CycleProgress, isFinished, nextStep } from "@/lib/cycle-steps";
 
-interface AssignmentItem {
+interface Assignment {
   id: number;
-  cycle_id: number;
   cycle_name: string;
-  form_name?: string;
+  cycle_status: string;
   evaluatee_name: string;
-  evaluatee_department?: string;
+  evaluator_id: number;
   relationship_type: string;
-  due_date: string;
-  status: string;
+  due_date: string | null;
   evaluation_id: number | null;
   evaluation_status: string;
-  created_at?: string;
 }
 
-interface CycleItem {
-  id: number;
-  code: string;
-  name: string;
-  status: string;
-}
-
-interface ResultItem {
+interface Result {
   id: number;
   cycle_name: string;
-  final_score: string;
-  final_grade: string;
+  evaluatee_id: number;
+  final_score: string | null;
+  final_grade: string | null;
   color_hex?: string;
-  response_count?: number;
   status: string;
-  published_at?: string | null;
+  acknowledged_at: string | null;
+}
+
+const TODO_SHOWN = 6;
+
+const load = async (path: string) => {
+  const res = await fetch(`/api/proxy/v1/${path}`);
+  if (!res.ok) throw new Error(`Could not load ${path}`);
+  const data = await res.json();
+  return Array.isArray(data) ? data : data.results;
+};
+
+const card = "bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800";
+
+/** How many of your own evaluations are in, as an orbit around the count. */
+function ProgressRing({ done, total, label }: { done: number; total: number; label: string }) {
+  const length = 2 * Math.PI * 42;
+  return (
+    <div className="relative w-28 h-28 shrink-0 hidden sm:block" role="img" aria-label={`${done} / ${total} ${label}`}>
+      <svg viewBox="0 0 96 96" className="w-full h-full -rotate-90">
+        <circle cx="48" cy="48" r="42" strokeWidth="6" className="fill-white/75 stroke-slate-200 dark:fill-night-950/70 dark:stroke-white/15" />
+        {done > 0 && (
+          <circle
+            cx="48" cy="48" r="42" fill="none" strokeWidth="6" strokeLinecap="round"
+            strokeDasharray={`${(done / total) * length} ${length}`}
+            className="stroke-gold-500"
+          />
+        )}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-xl font-semibold tabular-nums">{done}/{total}</span>
+        <span className="text-[11px] text-slate-600 dark:text-slate-300">{label}</span>
+      </div>
+    </div>
+  );
 }
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { locale, t } = useLanguage();
-  const userName = user?.full_name || user?.username || (locale === "km" ? "សហការី" : "Colleague");
+  const { t } = useLanguage();
+  const isAdmin = isAdminUser(user);
+  const isManager = isAdmin || Boolean(user?.has_team) || user?.user_type === "TEACHER" || Boolean(user?.roles?.some((r) => r === "MANAGER" || r === "TEACHER"));
 
-  const [loading, setLoading] = useState(true);
-  const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
-  const [cycles, setCycles] = useState<CycleItem[]>([]);
-  const [resultsList, setResultsList] = useState<ResultItem[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusTab, setStatusTab] = useState<"ALL" | "PENDING" | "DRAFT" | "COMPLETED">("ALL");
-  const [chartRange, setChartRange] = useState<"7D" | "30D" | "ALL">("ALL");
-  const [pendingPage, setPendingPage] = useState<number>(1);
-  const PENDING_PAGE_SIZE = 10;
+  const mine = useQuery<Assignment[]>({ queryKey: ["my-evaluations"], queryFn: () => load("evaluations/my/") });
+  const results = useQuery<Result[]>({ queryKey: ["my-results"], queryFn: () => load("results/my/") });
+  const team = useQuery<Result[]>({ queryKey: ["team-results"], queryFn: () => load("results/team/"), enabled: isManager });
+  const cycles = useQuery<CycleProgress[]>({ queryKey: ["cycles"], queryFn: () => load("cycles/"), enabled: isAdmin });
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        const [aRes, cRes, rRes] = await Promise.all([
-          fetch("/api/proxy/v1/evaluations/my/"),
-          fetch("/api/proxy/v1/cycles/"),
-          fetch("/api/proxy/v1/results/my/"),
-        ]);
-
-        if (aRes.ok) {
-          const aData = await aRes.json();
-          setAssignments(Array.isArray(aData) ? aData : []);
-        }
-
-        if (cRes.ok) {
-          const cData = await cRes.json();
-          setCycles(Array.isArray(cData) ? cData : Array.isArray(cData?.results) ? cData.results : []);
-        }
-
-        if (rRes.ok) {
-          const rData = await rRes.json();
-          setResultsList(Array.isArray(rData) ? rData : []);
-        }
-      } catch {
-        // Fallback gracefully
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
-    const interval = setInterval(fetchDashboardData, 15000);
-    const handleFocus = () => fetchDashboardData();
-    window.addEventListener("focus", handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, []);
-
-  const userRoles = user?.roles || [];
-  const isAdminUser = Boolean(
-    user?.is_superuser ||
-      user?.is_staff ||
-      userRoles.includes("ADMIN") ||
-      userRoles.includes("SUPER_ADMIN") ||
-      userRoles.includes("HR_ADMIN")
-  );
-  const isTeacherUser = Boolean(user?.user_type === "TEACHER" || userRoles.includes("TEACHER"));
-  const assignedCycleIds = new Set(assignments.map((a) => a.cycle_id));
-
-  const isCompletedItem = (a: AssignmentItem) =>
-    a.status === "SUBMITTED" || a.evaluation_status === "SUBMITTED";
-
-  const pendingAssignments = assignments.filter((a) => !isCompletedItem(a));
-  const draftAssignments = assignments.filter(
-    (a) => !isCompletedItem(a) && (a.evaluation_status === "DRAFT" || a.evaluation_status === "RETURNED")
-  );
-  const completedAssignments = assignments.filter((a) => isCompletedItem(a));
-
-  const activeCycles = cycles.filter((c) => {
-    const isLive = c.status === "OPEN" || c.status === "ACTIVE" || c.status === "CALIBRATION";
-    if (!isLive) return false;
-    return isAdminUser ? true : assignedCycleIds.has(c.id);
-  });
-
-  const latestResult = resultsList.length > 0 ? resultsList[0] : null;
-
-  // Chart data: group assignments by cycle or form (filtered by chartRange if created_at exists)
-  const nowMs = Date.now();
-  const rangeAssignments = assignments.filter((a) => {
-    if (chartRange === "ALL" || !a.created_at) return true;
-    const days = chartRange === "7D" ? 7 : 30;
-    const diff = nowMs - new Date(a.created_at).getTime();
-    return diff <= days * 24 * 60 * 60 * 1000;
-  });
-
-  const chartMap = new Map<string, number>();
-  rangeAssignments.forEach((a) => {
-    const label = (a.form_name || a.cycle_name || "Cycle").slice(0, 14);
-    chartMap.set(label, (chartMap.get(label) || 0) + 1);
-  });
-
-  const chartData =
-    chartMap.size > 0
-      ? Array.from(chartMap.entries()).map(([name, count]) => ({ name, count }))
-      : [
-          { name: t("Pending", "រង់ចាំ"), count: pendingAssignments.length },
-          { name: t("Completed", "បានបញ្ចប់"), count: completedAssignments.length },
-        ];
-
-  const maxChartVal = Math.max(...chartData.map((d) => d.count), 0);
-
-  // Table filtering
-  const filteredAssignments = assignments.filter((a) => {
-    const matchesSearch =
-      a.evaluatee_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.cycle_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (a.form_name && a.form_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (a.evaluatee_department && a.evaluatee_department.toLowerCase().includes(searchQuery.toLowerCase()));
-    if (!matchesSearch) return false;
-    if (statusTab === "PENDING") return !isCompletedItem(a);
-    if (statusTab === "DRAFT") return !isCompletedItem(a) && a.evaluation_status === "DRAFT";
-    if (statusTab === "COMPLETED") return isCompletedItem(a);
-    return true;
-  });
-
-  const totalPendingPages = Math.max(1, Math.ceil(filteredAssignments.length / PENDING_PAGE_SIZE));
-  const safePendingPage = Math.min(pendingPage, totalPendingPages);
-  const pendingStart = (safePendingPage - 1) * PENDING_PAGE_SIZE;
-  const paginatedRows = filteredAssignments.slice(pendingStart, pendingStart + PENDING_PAGE_SIZE);
-
-  // Bottom Left: Breakdown by Relationship / Category
-  const relCounts = new Map<string, number>();
-  assignments.forEach((a) => {
-    const key = a.relationship_type || "OTHER";
-    relCounts.set(key, (relCounts.get(key) || 0) + 1);
-  });
-  const totalAsg = assignments.length || 1;
-  const categoryBreakdown = Array.from(relCounts.entries())
-    .map(([label, count]) => ({
-      label,
-      count,
-      pct: Math.round((count / totalAsg) * 100),
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
-
-  const getInitials = (name: string) =>
-    name
-      .split(" ")
-      .map((part) => part[0])
-      .filter(Boolean)
-      .slice(0, 2)
-      .join("")
-      .toUpperCase() || "US";
+  const own = (mine.data || []).filter((a) => a.evaluator_id === user?.id);
+  const isDone = (a: Assignment) => a.evaluation_status === "SUBMITTED" || a.evaluation_status === "LOCKED";
+  const todo = own
+    .filter((a) => !isDone(a) && !isFinished({ status: a.cycle_status }))
+    .sort((a, b) => (a.due_date || "9999").localeCompare(b.due_date || "9999"));
+  const doneCount = own.filter(isDone).length;
+  const toApprove = (team.data || []).filter(
+    (r) => (r.status === "CALCULATED" || r.status === "CALIBRATED") && r.evaluatee_id !== user?.id
+  ).length;
+  const running = (cycles.data || []).filter((c) => !isSurveyCode(c.code) && c.status !== "CLOSED" && c.status !== "CANCELLED");
+  const latest = results.data?.[0];
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const loading = mine.isLoading || results.isLoading;
 
   return (
-    <div className="space-y-6 pb-12 font-sans max-w-7xl mx-auto">
-      {/* Top Search & Primary Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-xl">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPendingPage(1);
-            }}
-            placeholder={t("Search evaluations, forms, cycles...", "ស្វែងរកការវាយតម្លៃ ទម្រង់ ឬវដ្ត...")}
-            className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder-slate-400 shadow-xs focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-all"
-          />
+    <div className="space-y-6">
+      <section className="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 dark:border-night-700 dark:bg-night-950 dark:text-white p-6 sm:p-8 flex items-center gap-6">
+        <div className="absolute inset-0 -z-10">
+          <Galaxy aside />
+          <div className="absolute inset-0 bg-linear-to-r from-white via-white/85 to-white/30 sm:via-white/60 sm:to-transparent dark:from-night-950 dark:via-night-950/80 dark:to-night-950/30 sm:dark:via-night-950/50 sm:dark:to-transparent" />
         </div>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          {isAdminUser || isTeacherUser ? (
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
+            {t("Hello", "សួស្តី")}, {user?.full_name || user?.username}
+          </h1>
+          <p className="text-slate-600 dark:text-slate-300 mt-2">
+            {loading
+              ? t("Loading…", "កំពុងផ្ទុក…")
+              : todo.length
+                ? t(`You have ${todo.length} evaluation(s) to complete.`, `អ្នកមានការវាយតម្លៃ ${todo.length} ដែលត្រូវបំពេញ។`)
+                : t("You have nothing to complete right now.", "អ្នកមិនមានការវាយតម្លៃដែលត្រូវបំពេញទេ។")}
+          </p>
+          {todo.length > 0 && (
             <Link
-              href="/admin/forms"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm shadow-sm transition-colors"
+              href={`/my-evaluations/${todo[0].evaluation_id || todo[0].id}`}
+              className="mt-5 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-300 text-night-950 text-sm font-semibold transition-colors"
             >
-              <span>+ {t("New Form", "បង្កើតទម្រង់")}</span>
-            </Link>
-          ) : (
-            <Link
-              href="/my-evaluations"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm shadow-sm transition-colors"
-            >
-              <ClipboardCheck className="w-4 h-4" />
-              <span>{t("My Evaluations", "ការវាយតម្លៃរបស់ខ្ញុំ")}</span>
+              {t("Start with the most urgent", "ចាប់ផ្តើមពីអ្វីដែលបន្ទាន់")}
+              <ArrowRight className="w-4 h-4" />
             </Link>
           )}
         </div>
-      </div>
+        {!loading && todo.length + doneCount > 0 && <ProgressRing done={doneCount} total={todo.length + doneCount} label={t("submitted", "បានដាក់ស្នើ")} />}
+      </section>
 
-      {/* Row 1: 4-Column Minimalist KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-1.5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t("Pending review", "កំពុងរង់ចាំពិនិត្យ")}
-          </p>
-          <div className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-            {loading ? "—" : pendingAssignments.length}
-          </div>
-          <p className={`text-xs font-semibold ${pendingAssignments.length > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-            {pendingAssignments.length > 0
-              ? `${draftAssignments.length} ${t("in draft", "កំពុងព្រាង")}`
-              : `▲ ${t("All caught up", "បានបញ្ចប់ទាំងអស់")}`}
-          </p>
-        </div>
+      {mine.error && (
+        <p className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-sm text-rose-800 dark:text-rose-200">
+          {t("Your evaluations could not be loaded. Try again in a moment.", "មិនអាចផ្ទុកការវាយតម្លៃបានទេ។ សូមព្យាយាមម្តងទៀត។")}
+        </p>
+      )}
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-1.5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t("Completed reviews", "ការវាយតម្លៃបានបញ្ចប់")}
-          </p>
-          <div className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-            {loading ? "—" : completedAssignments.length}
-          </div>
-          <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            ▲ {t("Submitted to Oracle", "បានដាក់ស្នើទៅ Oracle")}
-          </p>
-        </div>
+      {toApprove > 0 && (
+        <Link
+          href="/team-reviews?tab=results"
+          className="flex items-center gap-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200"
+        >
+          <ThumbsUp className="w-5 h-5 shrink-0" />
+          <span className="text-sm font-medium flex-1">
+            {t(`${toApprove} result(s) wait for your approval`, `លទ្ធផល ${toApprove} កំពុងរង់ចាំការអនុម័តរបស់អ្នក`)}
+          </span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </Link>
+      )}
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-1.5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t("Active cycles", "វដ្តកំពុងដំណើរការ")}
-          </p>
-          <div className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-            {loading ? "—" : activeCycles.length}
-          </div>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-            {activeCycles[0]?.name || t("No active cycles", "គ្មានវដ្តកំពុងដំណើរការ")}
-          </p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-1.5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t("Performance rating", "លទ្ធផលការវាយតម្លៃ")}
-          </p>
-          <div className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-            {loading ? "—" : latestResult?.final_grade ? `Grade ${latestResult.final_grade}` : "N/A"}
-          </div>
-          <p className={`text-xs font-semibold ${latestResult?.final_score ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}`}>
-            {latestResult?.final_score
-              ? `▲ ${latestResult.final_score} pts`
-              : t("Computed via PKG_EVALUATION", "គណនាដោយ PKG_EVALUATION")}
-          </p>
-        </div>
-      </div>
-
-      {/* Row 2: Evaluation Activity Chart (Left) + Awaiting Review Queue (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left: Bar Chart */}
-        <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t("Evaluation activity", "សកម្មភាពវាយតម្លៃ")}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t("Evaluations & responses by form or cycle", "ការវាយតម្លៃតាមទម្រង់ ឬវដ្ត")}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
-              {(["7D", "30D", "ALL"] as const).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setChartRange(r)}
-                  className={`px-2.5 py-1 rounded-lg transition-colors ${
-                    chartRange === r
-                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
-                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  }`}
-                >
-                  {r === "ALL" ? t("All", "ទាំងអស់") : r}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 20, right: 8, left: 8, bottom: 0 }}>
-                <XAxis
-                  dataKey="name"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: "#64748b", fontSize: 11, fontWeight: 500 }}
-                />
-                <Tooltip
-                  cursor={{ fill: "rgba(148, 163, 184, 0.1)" }}
-                  contentStyle={{
-                    borderRadius: "12px",
-                    border: "1px solid #e2e8f0",
-                    fontSize: "12px",
-                  }}
-                />
-                <Bar dataKey="count" radius={[8, 8, 0, 0]} maxBarSize={48}>
-                  <LabelList
-                    dataKey="count"
-                    position="top"
-                    fill="#64748b"
-                    fontSize={11}
-                    fontWeight={600}
-                  />
-                  {chartData.map((entry, idx) => (
-                    <Cell
-                      key={`bar-${idx}`}
-                      fill={entry.count === maxChartVal && maxChartVal > 0 ? "#dc2626" : "#1e293b"}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Right: Awaiting Review Queue */}
-        <div className="lg:col-span-5 p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t("Awaiting review", "កំពុងរង់ចាំការវាយតម្លៃ")}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 items-start">
+        <section className={`${card} lg:col-span-2`}>
+          <div className="flex items-center justify-between p-5 pb-3">
+            <h2 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-blue-600" />
+              {t("To do", "ត្រូវបំពេញ")}
             </h2>
-            <Link
-              href="/my-evaluations"
-              className="text-xs font-semibold text-red-600 hover:text-red-700 dark:text-red-400 hover:underline"
-            >
-              {t("View all", "មើលទាំងអស់")}
+            <Link href="/my-evaluations" className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+              {t("See all", "មើលទាំងអស់")}
             </Link>
           </div>
-
-          <div className="space-y-3 flex-1">
-            {loading ? (
-              <div className="py-10 text-center text-slate-400 text-xs">
-                <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" />
-                {t("Loading...", "កំពុងផ្ទុក...")}
-              </div>
-            ) : pendingAssignments.length === 0 ? (
-              <div className="py-10 text-center text-slate-500 dark:text-slate-400 space-y-1.5">
-                <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-500" />
-                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  {t("No pending evaluations", "គ្មានការវាយតម្លៃរង់ចាំទេ")}
-                </p>
-              </div>
-            ) : (
-              pendingAssignments.slice(0, 4).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 py-2 border-b last:border-b-0 border-slate-100 dark:border-slate-800/80"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center justify-center shrink-0">
-                      {getInitials(item.evaluatee_name)}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {item.evaluatee_name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {item.relationship_type} • {item.cycle_name}
-                      </p>
-                    </div>
-                  </div>
-
-                  <Link
-                    href={`/my-evaluations/${item.evaluation_id || item.id}`}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 transition-colors"
-                  >
-                    {t("Review", "ពិនិត្យ")}
-                  </Link>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Row 3: Full-Width Evaluations Table with Filter Pills & 10-per-page Pagination */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t("Evaluations", "បញ្ជីការវាយតម្លៃ")}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t("Welcome back", "សូមស្វាគមន៍")}, {userName}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-            {(
-              [
-                { key: "ALL", label: `${t("All", "ទាំងអស់")} ${assignments.length}` },
-                { key: "PENDING", label: `${t("Pending", "រង់ចាំ")} ${pendingAssignments.length}` },
-                { key: "DRAFT", label: `${t("Draft", "ព្រាង")} ${draftAssignments.length}` },
-                { key: "COMPLETED", label: `${t("Completed", "បានបញ្ចប់")} ${completedAssignments.length}` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => {
-                  setStatusTab(tab.key);
-                  setPendingPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-full transition-colors ${
-                  statusTab === tab.key
-                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
-                    : "border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
           {loading ? (
-            <div className="py-12 text-center text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
-              <p className="text-xs">{t("Loading evaluations...", "កំពុងផ្ទុក...")}</p>
+            <div className="p-5 pt-0 space-y-3">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
             </div>
-          ) : paginatedRows.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 dark:text-slate-400 text-xs">
-              {t("No evaluations found in this category.", "រកមិនឃើញការវាយតម្លៃទេ។")}
+          ) : todo.length === 0 ? (
+            <div className="px-5 pb-8 pt-4 text-center">
+              <CheckCircle2 className="w-8 h-8 mx-auto text-green-600 mb-2" />
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t("All done", "រួចរាល់ទាំងអស់")}</p>
             </div>
           ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="py-3 px-5">{t("Evaluatee / Form", "អ្នកត្រូវវាយតម្លៃ / ទម្រង់")}</th>
-                  <th className="py-3 px-4">{t("Role", "តួនាទី")}</th>
-                  <th className="py-3 px-4">{t("Cycle", "វដ្ត")}</th>
-                  <th className="py-3 px-4">{t("Status", "ស្ថានភាព")}</th>
-                  <th className="py-3 px-4">{t("Due Date", "កាលកំណត់")}</th>
-                  <th className="py-3 px-5 text-right">{t("Actions", "សកម្មភាព")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                {paginatedRows.map((asg) => {
-                  const done = isCompletedItem(asg);
-                  return (
-                    <tr
-                      key={asg.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-3.5 px-5 font-semibold text-slate-900 dark:text-white">
-                        {asg.evaluatee_name}
-                        {asg.form_name && (
-                          <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                            {asg.form_name}
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+              {todo.slice(0, TODO_SHOWN).map((a) => {
+                const late = a.due_date && a.due_date < today;
+                return (
+                  <li key={a.id} className="px-5 py-3.5 flex items-center gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                        {a.relationship_type === "SELF" ? t("Evaluate yourself", "វាយតម្លៃខ្លួនឯង") : a.evaluatee_name}
+                        {a.relationship_type !== "SELF" && (
+                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                            {" "}· {t("as", "ក្នុងនាម")} {relationshipLabel(a.relationship_type, t)}
                           </span>
                         )}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
-                        {asg.relationship_type}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">
-                        {asg.cycle_name}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            done
-                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
-                              : asg.evaluation_status === "DRAFT"
-                              ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
-                              : "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400"
-                          }`}
-                        >
-                          {done ? t("Completed", "បានបញ្ចប់") : asg.evaluation_status || "Pending"}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400 tabular-nums">
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          {asg.due_date || "—"}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <Link
-                          href={`/my-evaluations/${asg.evaluation_id || asg.id}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{done ? t("View", "មើល") : t("Open", "បើក")}</span>
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        {/* Pagination Footer (10 per page) */}
-        {!loading && filteredAssignments.length > 0 && (
-          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
-            <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-              {t(
-                `Showing ${pendingStart + 1}–${Math.min(pendingStart + PENDING_PAGE_SIZE, filteredAssignments.length)} of ${filteredAssignments.length}`,
-                `បង្ហាញ ${pendingStart + 1}–${Math.min(pendingStart + PENDING_PAGE_SIZE, filteredAssignments.length)} នៃ ${filteredAssignments.length}`
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {a.cycle_name}
+                        {a.due_date && (
+                          <span className={late ? "text-rose-600 dark:text-rose-400 font-medium" : ""}>
+                            {" "}· {late ? t("overdue since", "ហួសកំណត់តាំងពី") : t("due", "កំណត់ត្រឹម")} {a.due_date}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/my-evaluations/${a.evaluation_id || a.id}`}
+                      className="shrink-0 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                    >
+                      {a.evaluation_status === "RETURNED" ? t("Revise", "កែសម្រួល") : t("Fill in", "បំពេញ")}
+                    </Link>
+                  </li>
+                );
+              })}
+              {todo.length > TODO_SHOWN && (
+                <li className="px-5 py-3 text-xs text-slate-500">
+                  {t(`and ${todo.length - TODO_SHOWN} more`, `និង ${todo.length - TODO_SHOWN} ទៀត`)}
+                </li>
               )}
-            </span>
+            </ul>
+          )}
+        </section>
 
-            {totalPendingPages > 1 && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setPendingPage((p) => Math.max(1, p - 1))}
-                  disabled={safePendingPage === 1}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+        <div className="space-y-6">
+          <section className={`${card} p-5`}>
+            <h2 className="font-semibold text-slate-900 dark:text-white mb-3">{t("Latest result", "លទ្ធផលចុងក្រោយ")}</h2>
+            {latest ? (
+              <Link href={`/my-results/${latest.id}`} className="flex items-center gap-4 group">
+                <span
+                  className="w-12 h-12 rounded-xl text-white text-xl font-bold flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: latest.color_hex || "#2563eb" }}
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>{t("Prev", "មុន")}</span>
-                </button>
-
-                {Array.from({ length: totalPendingPages }, (_, idx) => idx + 1).map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    onClick={() => setPendingPage(pageNum)}
-                    className={`min-w-[28px] h-7 px-2 rounded-lg font-semibold tabular-nums transition-colors ${
-                      pageNum === safePendingPage
-                        ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
-                        : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
-                ))}
-
-                <button
-                  onClick={() => setPendingPage((p) => Math.min(totalPendingPages, p + 1))}
-                  disabled={safePendingPage === totalPendingPages}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
-                >
-                  <span>{t("Next", "បន្ទាប់")}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  {latest.final_grade || "–"}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-lg font-bold tabular-nums">
+                    {latest.final_score !== null ? Number(latest.final_score).toFixed(2) : "–"}
+                    <span className="text-xs font-normal text-slate-400"> / 5</span>
+                  </span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400 truncate group-hover:underline">
+                    {latest.cycle_name}
+                  </span>
+                </span>
+              </Link>
+            ) : (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {t("Your result appears here once it is published.", "លទ្ធផលរបស់អ្នកនឹងបង្ហាញនៅទីនេះ ពេលប្រកាស។")}
+              </p>
             )}
-          </div>
-        )}
+          </section>
+        </div>
       </div>
 
-      {/* Row 4: Bottom Split — Relationship Breakdown (Left) + Published Results Queue (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left: Progress Bars */}
-        <div className="lg:col-span-5 p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            {t("Evaluations by role type", "ការវាយតម្លៃតាមប្រភេទតួនាទី")}
-          </h3>
-
-          {categoryBreakdown.length === 0 ? (
-            <p className="text-xs text-slate-400 py-6 text-center">
-              {t("No evaluation data yet.", "មិនទាន់មានទិន្នន័យនៅឡើយទេ។")}
-            </p>
-          ) : (
-            <div className="space-y-3.5">
-              {categoryBreakdown.map((item) => (
-                <div key={item.label} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{item.label}</span>
-                    <span className="font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
-                      {item.pct}%
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-slate-900 dark:bg-slate-200 transition-all"
-                      style={{ width: `${item.pct}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Right: Recent Published Results */}
-        <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t("Recent results & scores", "លទ្ធផល និងពិន្ទុថ្មីៗ")}
-            </h3>
-            <Link
-              href="/my-results"
-              className="text-xs font-semibold text-red-600 hover:text-red-700 dark:text-red-400 hover:underline"
-            >
-              {t("Open results", "បើកលទ្ធផល")}
+      {isAdmin && (
+        <section className={card}>
+          <div className="flex items-center justify-between p-5 pb-3">
+            <h2 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <RotateCw className="w-4 h-4 text-blue-600" />
+              {t("Review cycles in progress", "វដ្តវាយតម្លៃកំពុងដំណើរការ")}
+            </h2>
+            <Link href="/admin/cycles" className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+              {t("Manage cycles", "គ្រប់គ្រងវដ្ត")}
             </Link>
           </div>
-
-          {resultsList.length === 0 ? (
-            <p className="text-xs text-slate-400 py-6 text-center">
-              {t("No published results yet.", "មិនទាន់មានលទ្ធផលផ្សព្វផ្សាយទេ។")}
+          {running.length === 0 ? (
+            <p className="px-5 pb-6 text-sm text-slate-500">
+              {cycles.isLoading ? t("Loading…", "កំពុងផ្ទុក…") : t("No review is running.", "គ្មានវដ្តកំពុងដំណើរការទេ។")}
             </p>
           ) : (
-            <div className="space-y-2.5">
-              {resultsList.slice(0, 3).map((res) => (
-                <div
-                  key={res.id}
-                  className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {res.cycle_name}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Grade <strong className="text-slate-800 dark:text-slate-200">{res.final_grade || "—"}</strong> •{" "}
-                      {res.final_score ? `${res.final_score} pts` : "Pending"} • {res.response_count || 0} responses
-                    </p>
-                  </div>
-
-                  <Link
-                    href={`/my-results/${res.id}`}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition-colors"
-                  >
-                    <span>{t("View", "មើល")}</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              ))}
-            </div>
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+              {running.map((c) => {
+                const next = nextStep(c);
+                return (
+                  <li key={c.id}>
+                    <Link href="/admin/cycles" className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-slate-900 dark:text-white truncate">{c.name}</span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{next && t(next.en, next.km)}</span>
+                      </span>
+                      <StatusBadge status={c.status} className="self-start sm:self-center" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </div>
-      </div>
+        </section>
+      )}
     </div>
   );
 }

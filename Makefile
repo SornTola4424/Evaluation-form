@@ -1,6 +1,11 @@
-.PHONY: dev dev-backend dev-frontend test test-backend test-frontend seed migrate install help
+.PHONY: db-up db-down dev dev-backend dev-frontend test test-backend test-frontend seed migrate install help
 
-PYTHON ?= Evaluation_backend/venv/Scripts/python.exe
+# Relative to Evaluation_backend, where these recipes run
+ifeq ($(OS),Windows_NT)
+PYTHON ?= venv/Scripts/python.exe
+else
+PYTHON ?= venv/bin/python
+endif
 NPM ?= npm
 
 help:
@@ -8,6 +13,8 @@ help:
 	@echo "----------------------------"
 	@echo "Available commands:"
 	@echo "  make dev          - Instructions to run backend and frontend"
+	@echo "  make db-up        - Start Oracle in Docker on port 1522"
+	@echo "  make db-down      - Stop Oracle (data is kept)"
 	@echo "  make dev-backend  - Start Django API server on http://localhost:8000"
 	@echo "  make dev-frontend - Start Next.js App on http://localhost:3000"
 	@echo "  make test         - Run backend and frontend automated test suites"
@@ -18,7 +25,7 @@ help:
 	@echo "  make install      - Install Python dependencies and Node modules"
 
 install:
-	cd Evaluation_backend && pip install -r requirements.txt
+	cd Evaluation_backend && $(PYTHON) -m pip install -r requirements.txt
 	cd evaluation_front && $(NPM) install
 
 seed:
@@ -34,6 +41,12 @@ test-backend:
 
 test-frontend:
 	cd evaluation_front && $(NPM) run test:e2e
+
+db-up:
+	cd Evaluation_backend && docker compose up -d --wait --wait-timeout 600
+
+db-down:
+	cd Evaluation_backend && docker compose stop
 
 dev-backend:
 	cd Evaluation_backend && $(PYTHON) manage.py runserver 0.0.0.0:8000

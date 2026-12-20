@@ -66,6 +66,8 @@ urlpatterns = [
     path('api/v1/', include('apps.accounts.urls')),
     path('api/v1/', include('apps.evaluations.urls')),
     path('api/v1/', include('apps.results.urls')),
+    path('api/v1/', include('apps.development.urls')),
+    path('api/v1/', include('apps.organization.urls')),
     path('api/v1/', include('apps.cycles.urls')),
     path('api/v1/', include('apps.forms.urls')),
     path('api/v1/', include('apps.reports.urls')),

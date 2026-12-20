@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  Award,
   ArrowLeft,
   Calendar,
   CheckCircle2,
@@ -19,7 +18,7 @@ import {
   Info,
   Loader2,
   MessageSquare,
-  BarChart3
+  BarChart3,
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -37,6 +36,7 @@ import {
   Tooltip
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -46,6 +46,7 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { useLanguage } from "@/app/providers";
+import { DiscussionPanel } from "@/components/results/discussion-panel";
 
 interface RadarItem {
   subject: string;
@@ -117,16 +118,19 @@ interface ResultDetail {
   competency_scores: CompetencyScoreItem[];
   is_anonymous: boolean;
   is_masked: boolean;
+  hidden_groups: string[];
   mask_reason: string | null;
   can_acknowledge: boolean;
   can_appeal: boolean;
   has_appealed: boolean;
+  appeal: { status: string; reason: string; resolution: string | null } | null;
+  awaiting_discussion: boolean;
 }
 
 export default function ResultDetailPage() {
   const { id } = useParams() as { id: string };
   const queryClient = useQueryClient();
-  const { locale, t } = useLanguage();
+  const { t } = useLanguage();
 
   const [ackDialogOpen, setAckDialogOpen] = useState(false);
   const [ackComment, setAckComment] = useState("");
@@ -154,14 +158,14 @@ export default function ResultDetailPage() {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.detail || "Failed to acknowledge result");
+        throw new Error(err.detail || err.error || "Failed to acknowledge result");
       }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["result-detail", id] });
       queryClient.invalidateQueries({ queryKey: ["my-results"] });
-      toast.success("Result acknowledged successfully! / បានទទួលស្គាល់លទ្ធផលដោយជោគជ័យ!");
+      toast.success(t("Result acknowledged successfully!", "បានទទួលស្គាល់លទ្ធផលដោយជោគជ័យ!"));
       setAckDialogOpen(false);
     },
     onError: (err: Error) => {
@@ -179,14 +183,14 @@ export default function ResultDetailPage() {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.detail || "Failed to submit appeal");
+        throw new Error(err.detail || err.error || "Failed to submit appeal");
       }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["result-detail", id] });
       queryClient.invalidateQueries({ queryKey: ["my-results"] });
-      toast.success("Appeal submitted and placed under review! / ពាក្យបណ្តឹងតវ៉ាត្រូវបានដាក់ស្នើ!");
+      toast.success(t("Appeal submitted and placed under review!", "ពាក្យបណ្តឹងតវ៉ាត្រូវបានដាក់ស្នើ!"));
       setAppealDialogOpen(false);
     },
     onError: (err: Error) => {
@@ -214,10 +218,10 @@ export default function ResultDetailPage() {
     return (
       <div className="max-w-2xl mx-auto py-12 text-center space-y-4">
         <AlertCircle className="mx-auto h-12 w-12 text-rose-500" />
-        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Unable to load result</h2>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t("Unable to load result", "ទាញលទ្ធផលមិនបាន")}</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">{(error as Error)?.message || "Result not found."}</p>
         <Link href="/my-results" className="inline-flex items-center gap-2 text-sm text-blue-600 font-semibold hover:underline">
-          <ArrowLeft className="h-4 w-4" /> Back to My Results
+          <ArrowLeft className="h-4 w-4" /> {t("Back to My Results", "ត្រឡប់ទៅលទ្ធផល")}
         </Link>
       </div>
     );
@@ -237,7 +241,7 @@ export default function ResultDetailPage() {
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Results
+          {t("Back to Results", "ត្រឡប់ក្រោយ")}
         </Link>
 
         <div className="flex items-center gap-3">
@@ -248,7 +252,7 @@ export default function ResultDetailPage() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
           >
             <Printer className="h-3.5 w-3.5" />
-            Download PDF / Print
+            {t("Download PDF / Print", "ទាញយក PDF / បោះពុម្ព")}
           </button>
 
           {/* Appeal Button */}
@@ -278,14 +282,14 @@ export default function ResultDetailPage() {
           {isAck && (
             <Badge variant="success" className="px-3 py-1 text-xs">
               <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-              Acknowledged on {new Date(result.acknowledged_at!).toLocaleDateString()}
+              {t("Acknowledged on", "បានទទួលស្គាល់ថ្ងៃ")} {new Date(result.acknowledged_at!).toLocaleDateString()}
             </Badge>
           )}
 
           {result.has_appealed && (
             <Badge variant="warning" className="px-3 py-1 text-xs">
               <Info className="h-3.5 w-3.5 mr-1" />
-              Appeal Under Review
+              {result.status === "DISPUTED" ? t("Appeal Under Review", "កំពុងពិនិត្យការតវ៉ា") : t("Appeal Resolved", "ការតវ៉ាបានដោះស្រាយ")}
             </Badge>
           )}
         </div>
@@ -305,8 +309,7 @@ export default function ResultDetailPage() {
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400">
                 {result.cycle_code}
               </span>
-              <span className="text-slate-300 dark:text-slate-700">•</span>
-              <Badge variant="outline">{result.status}</Badge>
+              <StatusBadge status={result.status} />
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
               {result.cycle_name}
@@ -314,10 +317,10 @@ export default function ResultDetailPage() {
             <p className="text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2">
               <User className="h-4 w-4 text-slate-400" />
               <span className="font-semibold text-slate-800 dark:text-slate-200">{result.evaluatee_name}</span>
-              <span>({result.evaluatee_department || "Department Staff"})</span>
+              {result.evaluatee_department && <span>({result.evaluatee_department})</span>}
               <span>•</span>
               <Calendar className="h-4 w-4 text-slate-400" />
-              <span>Published: {result.published_at ? new Date(result.published_at).toLocaleDateString() : "Pending"}</span>
+              <span>{t("Published:", "បានប្រកាស៖")} {result.published_at ? new Date(result.published_at).toLocaleDateString() : "Pending"}</span>
             </p>
           </div>
 
@@ -335,14 +338,14 @@ export default function ResultDetailPage() {
               </div>
               {result.rank_in_unit && (
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block mt-1">
-                  Rank in Unit: #{result.rank_in_unit}
+                  {t("Rank in Unit: #", "ចំណាត់ថ្នាក់ក្នុងនាយកដ្ឋាន៖ #")}{result.rank_in_unit}
                 </span>
               )}
             </div>
 
             <div className="text-center pl-6 border-l border-slate-200 dark:border-slate-700">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                Rating Band
+                {t("Grade", "និទ្ទេស")}
               </span>
               <span
                 className="inline-flex items-center justify-center h-14 w-14 rounded-2xl text-white font-black text-2xl shadow-md"
@@ -351,7 +354,7 @@ export default function ResultDetailPage() {
                 {band?.grade_code || result.final_grade || "N/A"}
               </span>
               <span className="text-xs font-bold block mt-1.5 text-slate-700 dark:text-slate-300">
-                {band?.label || "Standard"}
+                {band?.label}
               </span>
             </div>
           </div>
@@ -375,6 +378,24 @@ export default function ResultDetailPage() {
           </div>
         </div>
       )}
+
+      {result.appeal && (
+        <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-sm text-amber-900 dark:text-amber-200 space-y-1">
+          <h4 className="font-bold">
+            {result.appeal.status === "UPHELD"
+              ? t("Appeal accepted", "ការប្តឹងតវ៉ាត្រូវបានយល់ព្រម")
+              : result.appeal.status === "REJECTED"
+                ? t("Appeal not accepted", "ការប្តឹងតវ៉ាត្រូវបានបដិសេធ")
+                : t("Appeal waiting for HR", "ការប្តឹងតវ៉ាកំពុងរង់ចាំ HR")}
+          </h4>
+          <p className="text-xs">{t("Your reason", "មូលហេតុ")}: {result.appeal.reason}</p>
+          {result.appeal.resolution && (
+            <p className="text-xs">{t("HR's answer", "ចម្លើយ HR")}: {result.appeal.resolution}</p>
+          )}
+        </div>
+      )}
+
+      <DiscussionPanel resultId={result.id} awaiting={result.awaiting_discussion} />
 
       {/* SCORE BREAKDOWN & RADAR GRID */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -429,7 +450,7 @@ export default function ResultDetailPage() {
                               </p>
                             )}
                             <p className="mt-1 font-semibold text-blue-600 dark:text-blue-400">
-                              Score: {data.score.toFixed(2)} / 5.00
+                              {t("Score:", "ពិន្ទុ៖")} {data.score.toFixed(2)} / 5.00
                             </p>
                           </div>
                         );
@@ -443,7 +464,7 @@ export default function ResultDetailPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={
-                    result.answer_analysis && result.answer_analysis.some((a) => a.avg_score !== null)
+                    !result.radar_data?.length && result.answer_analysis
                       ? result.answer_analysis
                           .filter((a) => a.avg_score !== null)
                           .map((a, idx) => ({
@@ -471,7 +492,7 @@ export default function ResultDetailPage() {
                             <p className="font-bold text-slate-900 dark:text-slate-100">{d.subject}</p>
                             {d.question && <p className="text-slate-500 mt-0.5 line-clamp-2">{d.question}</p>}
                             <p className="mt-1 font-semibold text-blue-600 dark:text-blue-400">
-                              Avg Score: {Number(d.score).toFixed(2)} / 5.00
+                              {t("Avg Score:", "ពិន្ទុមធ្យម៖")} {Number(d.score).toFixed(2)} / 5.00
                             </p>
                           </div>
                         );
@@ -479,12 +500,12 @@ export default function ResultDetailPage() {
                       return null;
                     }}
                   />
-                  <Bar dataKey="score" fill={gradeColor} radius={[8, 8, 0, 0]} maxBarSize={56} />
+                  <Bar dataKey="score" fill={gradeColor} radius={[8, 8, 0, 0]} maxBarSize={56} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
               <div className="text-center text-slate-400 text-sm">
-                No competency scores recorded for this evaluation.
+                {t("No competency scores recorded for this evaluation.", "មិនមានពិន្ទុតាមសមត្ថភាព។")}
               </div>
             )}
           </div>
@@ -516,7 +537,7 @@ export default function ResultDetailPage() {
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
                 <div>
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
-                    Self Assessment
+                    {t("Self Assessment", "វាយតម្លៃខ្លួនឯង")}
                   </span>
                   <span className="text-xs text-slate-400">ការវាយតម្លៃខ្លួនឯង</span>
                 </div>
@@ -529,7 +550,7 @@ export default function ResultDetailPage() {
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
                 <div>
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
-                    Manager Review
+                    {t("Manager Review", "អ្នកគ្រប់គ្រង")}
                   </span>
                   <span className="text-xs text-slate-400">អ្នកគ្រប់គ្រងផ្ទាល់</span>
                 </div>
@@ -542,13 +563,13 @@ export default function ResultDetailPage() {
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
                 <div>
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
-                    Peer Feedback (360)
+                    {t("Peers", "មិត្តរួមការងារ")}
                   </span>
                   <span className="text-xs text-slate-400">មិត្តរួមការងារ</span>
                 </div>
                 <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
-                  {result.is_masked ? (
-                    <span className="text-xs font-semibold text-slate-400 italic">Masked (N &lt; 3)</span>
+                  {result.hidden_groups.includes("PEER") ? (
+                    <span className="text-xs font-semibold text-slate-500">{t("Hidden: too few answers", "លាក់៖ ចម្លើយតិចពេក")}</span>
                   ) : result.peer_score !== null ? (
                     Number(result.peer_score).toFixed(2)
                   ) : (
@@ -561,13 +582,13 @@ export default function ResultDetailPage() {
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
                 <div>
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
-                    Subordinate Feedback
+                    {t("Subordinates", "បុគ្គលិកក្រោមឱវាទ")}
                   </span>
                   <span className="text-xs text-slate-400">បុគ្គលិកក្រោមឱវាទ</span>
                 </div>
                 <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
-                  {result.is_masked ? (
-                    <span className="text-xs font-semibold text-slate-400 italic">Masked (N &lt; 3)</span>
+                  {result.hidden_groups.includes("SUBORDINATE") ? (
+                    <span className="text-xs font-semibold text-slate-500">{t("Hidden: too few answers", "លាក់៖ ចម្លើយតិចពេក")}</span>
                   ) : result.subordinate_score !== null ? (
                     Number(result.subordinate_score).toFixed(2)
                   ) : (
@@ -580,9 +601,9 @@ export default function ResultDetailPage() {
             {/* Calibration comparison */}
             {result.calibrated_score && (
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs flex justify-between text-slate-600 dark:text-slate-400">
-                <span>Calculated: {result.calculated_score}</span>
+                <span>{t("Calculated:", "ពិន្ទុគណនា៖")} {result.calculated_score}</span>
                 <span className="font-bold text-blue-600 dark:text-blue-400">
-                  Calibrated: {result.calibrated_score}
+                  {t("Calibrated:", "ពិន្ទុកែតម្រូវ៖")} {result.calibrated_score}
                 </span>
               </div>
             )}
@@ -592,9 +613,9 @@ export default function ResultDetailPage() {
           {result.summary_comment && (
             <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-2">
               <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Summary Observations & Notes
+                {t("Summary Observations & Notes", "កំណត់សម្គាល់")}
               </h4>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
                 {result.summary_comment}
               </p>
             </div>
@@ -729,13 +750,13 @@ export default function ResultDetailPage() {
 
         <div className="space-y-3 my-2">
           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            Optional Acknowledgment Comment:
+            {t("Optional Acknowledgment Comment:", "មតិ (ស្រេចចិត្ត)៖")}
           </label>
           <textarea
             rows={3}
             value={ackComment}
             onChange={(e) => setAckComment(e.target.value)}
-            placeholder="Type any comments or agreed development goals..."
+            placeholder={t("Type any comments or agreed development goals...", "សរសេរមតិរបស់អ្នក...")}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -746,7 +767,7 @@ export default function ResultDetailPage() {
             onClick={() => setAckDialogOpen(false)}
             className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t("Cancel", "បោះបង់")}
           </button>
           <button
             type="button"
@@ -755,7 +776,7 @@ export default function ResultDetailPage() {
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700"
           >
             {ackMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserCheck className="h-3.5 w-3.5" />}
-            Confirm Acknowledgment
+            {t("Confirm Acknowledgment", "បញ្ជាក់ការទទួលស្គាល់")}
           </button>
         </DialogFooter>
       </Dialog>
@@ -774,17 +795,17 @@ export default function ResultDetailPage() {
 
         <div className="space-y-3 my-2">
           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            Mandatory Appeal Reason (at least 10 characters): *
+            {t("Mandatory Appeal Reason (at least 10 characters): *", "ហេតុផលតវ៉ា (យ៉ាងតិច 10 តួអក្សរ)៖ *")}
           </label>
           <textarea
             rows={4}
             value={appealReason}
             onChange={(e) => setAppealReason(e.target.value)}
-            placeholder="Explain specifically why you are appealing this evaluation..."
+            placeholder={t("Explain specifically why you are appealing this evaluation...", "ពន្យល់ហេតុផលឲ្យច្បាស់...")}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <span className="text-[11px] text-slate-400">
-            Characters entered: {appealReason.length} (minimum 10 required)
+            {t("Characters entered:", "ចំនួនតួអក្សរ៖")} {appealReason.length} {t("(minimum 10 required)", "(យ៉ាងតិច 10)")}
           </span>
         </div>
 
@@ -794,7 +815,7 @@ export default function ResultDetailPage() {
             onClick={() => setAppealDialogOpen(false)}
             className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t("Cancel", "បោះបង់")}
           </button>
           <button
             type="button"
@@ -803,7 +824,7 @@ export default function ResultDetailPage() {
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {appealMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileQuestion className="h-3.5 w-3.5" />}
-            Submit Official Appeal
+            {t("Submit Official Appeal", "ដាក់ពាក្យតវ៉ា")}
           </button>
         </DialogFooter>
       </Dialog>

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 const BACKEND_URL = process.env.BACKEND_INTERNAL_URL || "http://localhost:8000/api/v1";
 
 export async function GET(request: NextRequest) {
-  let accessToken = request.cookies.get("access_token")?.value;
+  const accessToken = request.cookies.get("access_token")?.value;
   const refreshToken = request.cookies.get("refresh_token")?.value;
 
   if (!accessToken && !refreshToken) {

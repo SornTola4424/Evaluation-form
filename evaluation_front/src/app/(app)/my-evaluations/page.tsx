@@ -3,19 +3,18 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { 
-  ClipboardCheck, 
-  Calendar, 
-  User as UserIcon, 
-  Clock, 
-  ArrowRight, 
-  CheckCircle2, 
+import {
+  ClipboardCheck,
+  Calendar,
+  ArrowRight,
+  CheckCircle2,
   AlertCircle,
-  Filter,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { isFinished } from "@/lib/cycle-steps";
+import { relationshipLabel } from "@/lib/labels";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth, useLanguage } from "@/app/providers";
 
@@ -24,6 +23,7 @@ interface AssignmentItem {
   cycle_id: number;
   cycle_name: string;
   cycle_code: string;
+  cycle_status: string;
   form_id?: number;
   form_name?: string;
   evaluatee_id: number;
@@ -44,11 +44,11 @@ interface AssignmentItem {
 const PAGE_SIZE = 6;
 
 export default function MyEvaluationsPage() {
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<string>("PENDING");
   const [formFilter, setFormFilter] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const { user } = useAuth();
-  const { locale, t } = useLanguage();
+  const { t } = useLanguage();
 
   const handleFilterChange = (nextFilter: string) => {
     setStatusFilter(nextFilter);
@@ -83,7 +83,7 @@ export default function MyEvaluationsPage() {
     if (formFilter !== "ALL" && String(item.form_id) !== formFilter) return false;
     const isItemSubmitted = item.status === "SUBMITTED" || item.evaluation_status === "SUBMITTED";
     if (statusFilter === "ALL") return true;
-    if (statusFilter === "PENDING") return !isItemSubmitted;
+    if (statusFilter === "PENDING") return !isItemSubmitted && !isFinished({ status: item.cycle_status });
     if (statusFilter === "SUBMITTED") return isItemSubmitted;
     return true;
   });
@@ -99,13 +99,12 @@ export default function MyEvaluationsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <ClipboardCheck className="h-7 w-7 text-blue-600 dark:text-blue-400" />
             {t("My Evaluations", "ការវាយតម្លៃរបស់ខ្ញុំ")}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
-              "Complete assigned performance reviews and 360-degree feedback assessments.",
-              "បំពេញការវាយតម្លៃការងារដែលបានចាត់តាំង និងការវាយតម្លៃមតិកែលម្អ 360 ដឺក្រេ។"
+              "Evaluations assigned to you. Answers are saved as you type.",
+              "ការវាយតម្លៃដែលបានចាត់តាំងឱ្យអ្នក។ ចម្លើយត្រូវរក្សាទុកដោយស្វ័យប្រវត្តិ។"
             )}
           </p>
         </div>
@@ -146,7 +145,7 @@ export default function MyEvaluationsPage() {
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            {t("In Progress / Pending", "កំពុងដំណើរការ")}
+            {t("To do", "ត្រូវបំពេញ")}
           </button>
           <button
             onClick={() => handleFilterChange("SUBMITTED")}
@@ -156,7 +155,7 @@ export default function MyEvaluationsPage() {
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            {t("Completed", "បានបញ្ចប់")}
+            {t("Submitted", "បានដាក់ស្នើ")}
           </button>
           </div>
         </div>
@@ -183,7 +182,7 @@ export default function MyEvaluationsPage() {
         <div className="rounded-2xl p-6 bg-rose-50 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-900 text-rose-800 dark:text-rose-200 flex items-center gap-3">
           <AlertCircle className="h-6 w-6 shrink-0" />
           <div>
-            <p className="font-semibold">Unable to load evaluation assignments</p>
+            <p className="font-semibold">{t("Unable to load evaluation assignments", "ទាញការវាយតម្លៃមិនបាន")}</p>
             <p className="text-sm opacity-90">{(error as Error).message}</p>
           </div>
         </div>
@@ -194,10 +193,12 @@ export default function MyEvaluationsPage() {
         <div className="rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 p-12 text-center bg-white/50 dark:bg-slate-900/50">
           <ClipboardCheck className="mx-auto h-12 w-12 text-slate-400 dark:text-slate-600" />
           <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-            No evaluations found
+            {t("Nothing here", "មិនមានទេ")}
           </h3>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            You currently have no pending performance evaluations in this category.
+            {statusFilter === "PENDING"
+              ? t("You have no evaluations to complete.", "អ្នកមិនមានការវាយតម្លៃដែលត្រូវបំពេញទេ។")
+              : t("No evaluations match.", "រកមិនឃើញការវាយតម្លៃទេ។")}
           </p>
         </div>
       )}
@@ -208,6 +209,7 @@ export default function MyEvaluationsPage() {
           const isSubmitted = item.status === "SUBMITTED" || item.evaluation_status === "SUBMITTED";
           const isServedResponse = user?.id != null && item.evaluator_id !== user.id;
           const evalId = item.evaluation_id || item.id;
+          const isOver = isFinished({ status: item.cycle_status });
 
           return (
             <div
@@ -217,18 +219,15 @@ export default function MyEvaluationsPage() {
               <div className="space-y-4">
                 {/* Badge and Relationship */}
                 <div className="flex items-center justify-between">
-                  <Badge variant={isSubmitted ? "success" : "default"}>
-                    {isSubmitted ? "Completed" : "In Progress"}
-                  </Badge>
+                  <StatusBadge status={isSubmitted ? "SUBMITTED" : isOver ? "CLOSED" : item.evaluation_status} />
                   <span className="text-xs font-semibold tracking-wider uppercase text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-md">
-                    {item.relationship_type}
+                    {relationshipLabel(item.relationship_type, t)}
                   </span>
                 </div>
 
                 {/* Evaluatee Details */}
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <UserIcon className="h-4 w-4 text-slate-400 shrink-0" />
                     {isServedResponse
                       ? `${t("Submitted by", "ដាក់ស្នើដោយ")}: ${item.evaluator_name}`
                       : item.evaluatee_name}
@@ -236,21 +235,21 @@ export default function MyEvaluationsPage() {
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {isServedResponse
                       ? `${item.evaluator_user_type === "EXTERNAL" ? t("Guest Response", "ចម្លើយភ្ញៀវ") : t("User Response", "ចម្លើយអ្នកប្រើប្រាស់")} • ${item.form_name || item.evaluatee_name}`
-                      : `${item.evaluatee_department || "Staff Member"} • ${item.evaluatee_email}`}
+                      : `${item.evaluatee_department || ""}`}
                   </p>
                 </div>
 
                 {/* Cycle and Due Date */}
                 <div className="space-y-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 text-xs">
                   <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                    <span className="font-medium">Cycle:</span>
+                    <span className="font-medium">{t("Cycle", "វដ្ត")}</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-200 truncate max-w-[160px]">
                       {item.cycle_name}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                     <span className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" /> Due Date:
+                      <Calendar className="h-3.5 w-3.5" /> {t("Due", "កាលកំណត់")}
                     </span>
                     <span className="font-medium text-slate-900 dark:text-slate-200">
                       {item.due_date}
@@ -264,12 +263,14 @@ export default function MyEvaluationsPage() {
                 <Link
                   href={`/my-evaluations/${evalId}`}
                   className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 ${
-                    isSubmitted
+                    isSubmitted || isOver
                       ? "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                       : "bg-blue-600 text-white hover:bg-blue-700 shadow-sm hover:shadow"
                   }`}
                 >
-                  {isSubmitted ? (
+                  {!isSubmitted && isOver ? (
+                    t("Closed without an answer", "បានបិទដោយមិនបានឆ្លើយ")
+                  ) : isSubmitted ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                       {t("View Submitted", "មើលចម្លើយដែលបានដាក់ស្នើ")}

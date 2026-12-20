@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'apps.cycles.apps.CyclesConfig',
     'apps.evaluations.apps.EvaluationsConfig',
     'apps.results.apps.ResultsConfig',
+    'apps.development.apps.DevelopmentConfig',
     'apps.notifications.apps.NotificationsConfig',
     'apps.reports.apps.ReportsConfig',
     'apps.audit.apps.AuditConfig',
@@ -92,11 +93,11 @@ ORACLE_SERVICE = os.getenv('ORACLE_SERVICE', 'FREE')
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.oracle',
-        'NAME': ORACLE_SERVICE,
+        # host:port/service string: with separate HOST/PORT keys Django treats
+        # NAME as a SID, which cannot reach a pluggable database like FREEPDB1.
+        'NAME': f'{ORACLE_HOST}:{ORACLE_PORT}/{ORACLE_SERVICE}',
         'USER': ORACLE_USER,
         'PASSWORD': ORACLE_PASSWORD,
-        'HOST': ORACLE_HOST,
-        'PORT': ORACLE_PORT,
     }
 }
 

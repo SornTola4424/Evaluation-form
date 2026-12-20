@@ -29,7 +29,7 @@ from .serializers import (
     FormQuestionSerializer
 )
 from apps.accounts.models import User
-from apps.cycles.models import EvaluationCycle, CycleForm, RelationshipType
+from apps.cycles.models import EvaluationCycle, EvaluationType, CycleForm, RelationshipType, survey_cycle_code
 from apps.evaluations.models import (
     EvaluationAssignment,
     Evaluation,
@@ -38,6 +38,8 @@ from apps.evaluations.models import (
     EvaluationStatus
 )
 from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
+from apps.evaluations.services.validation import validate_answers
+from apps.evaluations.serializers import EvaluationSaveAnswersSerializer
 
 def is_admin(user):
     if user.is_staff or user.is_superuser:
@@ -248,6 +250,8 @@ class RatingScaleListView(generics.ListAPIView):
     serializer_class = RatingScaleSerializer
     pagination_class = None
 
+NOT_ACCEPTING = "This form is not published, so it does not accept answers."
+
 class PublicFormDetailView(APIView):
     permission_classes = [AllowAny]
 
@@ -265,9 +269,12 @@ class PublicFormDetailView(APIView):
         except EvaluationForm.DoesNotExist:
             raise NotFound("Evaluation form not found")
 
-        # Allow open responses unless form is ARCHIVED
-        if form.status == 'ARCHIVED' and not (request.user.is_authenticated and is_admin(request.user)):
-            raise PermissionDenied("This evaluation form is archived and no longer accepting responses.")
+        # The link works only while the form is published; its owner and HR can still preview it
+        if form.status != 'PUBLISHED' and not (
+            request.user.is_authenticated
+            and (is_admin(request.user) or form.created_by_id == request.user.id)
+        ):
+            raise PermissionDenied(NOT_ACCEPTING)
 
         data = EvaluationFormDetailSerializer(form).data
 
@@ -297,44 +304,39 @@ class PublicFormSubmitView(APIView):
         except EvaluationForm.DoesNotExist:
             raise NotFound("Evaluation form not found")
 
-        # Allow open responses unless form is ARCHIVED
-        if form.status == 'ARCHIVED' and not (request.user.is_authenticated and is_admin(request.user)):
-            raise PermissionDenied("This evaluation form is archived and no longer accepting responses.")
+        if form.status != 'PUBLISHED':
+            raise PermissionDenied(NOT_ACCEPTING)
 
         req_data = request.data
-        answers_list = req_data.get('answers', [])
+        answers_serializer = EvaluationSaveAnswersSerializer(data={'answers': req_data.get('answers') or []})
+        answers_serializer.is_valid(raise_exception=True)
+        answers_list = answers_serializer.validated_data['answers']
+        validate_answers(form, answers_list)
         guest_name = (req_data.get('guest_name') or '').strip()
         guest_email = (req_data.get('guest_email') or '').strip().lower()
         overall_comment = req_data.get('overall_comment') or ''
         strengths = req_data.get('strengths') or ''
         improvements = req_data.get('improvements') or ''
 
-        # Determine Cycle: ensure each form has its own dedicated review cycle so results don't mix!
-        cycle_form = CycleForm.objects.filter(form=form).select_related('cycle').first()
-        if cycle_form:
-            cycle = cycle_form.cycle
-        else:
-            eval_type = form.evaluation_type or EvaluationType.objects.first()
-            now = timezone.now()
-            cycle_code = f"CYC-FORM-{form.id}"
-            cycle_name = f"{form.name} ({form.code})" if form.code else form.name
-            admin_user = form.created_by or User.objects.filter(is_superuser=True).first() or User.objects.first()
-            cycle, _ = EvaluationCycle.objects.get_or_create(
-                code=cycle_code,
-                defaults={
-                    'name': cycle_name,
-                    'evaluation_type': eval_type,
-                    'start_date': now.date(),
-                    'end_date': now.date() + timezone.timedelta(days=365),
-                    'status': 'OPEN',
-                    'created_by': admin_user
-                }
-            )
-            CycleForm.objects.get_or_create(
-                cycle=cycle,
-                form=form,
-                defaults={'relationship_type': 'EXTERNAL', 'weight_in_final': 100.00}
-            )
+        # Public responses go to the form's own survey cycle, never into a review cycle
+        # that happens to use the same form.
+        now = timezone.now()
+        cycle, _ = EvaluationCycle.objects.get_or_create(
+            code=survey_cycle_code(form.id),
+            defaults={
+                'name': f"{form.name} ({form.code})" if form.code else form.name,
+                'evaluation_type': form.evaluation_type or EvaluationType.objects.first(),
+                'start_date': now.date(),
+                'end_date': now.date() + timezone.timedelta(days=365),
+                'status': 'OPEN',
+                'created_by': form.created_by or User.objects.filter(is_superuser=True).first(),
+            }
+        )
+        CycleForm.objects.get_or_create(
+            cycle=cycle,
+            form=form,
+            defaults={'relationship_type': 'EXTERNAL', 'weight_in_final': 100.00}
+        )
 
         # Determine Evaluatee
         evaluatee = form.created_by
@@ -434,8 +436,8 @@ class PublicFormSubmitView(APIView):
 
             # Real-time synchronization of evaluation results
             if evaluatee:
-                from apps.results.services import sync_user_evaluation_results
-                sync_user_evaluation_results(evaluatee)
+                from apps.results.services import sync_survey_results
+                sync_survey_results(evaluatee)
 
         return Response({
             "success": True,

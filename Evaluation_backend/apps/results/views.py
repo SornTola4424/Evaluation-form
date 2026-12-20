@@ -1,5 +1,6 @@
 from django.utils import timezone
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -15,20 +16,24 @@ from .models import (
     Appeal,
     ResultStatus
 )
-from apps.cycles.models import EvaluationCycle, EvaluationType
+from apps.audit.services import log_action
+from apps.cycles.models import SURVEY_CYCLE_PREFIX, EvaluationCycle, EvaluationType
 from apps.organization.models import OrgUnit, Position, UserOrgMembership
 from apps.forms.models import EvaluationForm, RatingScale, Competency
 from apps.evaluations.models import EvaluationAssignment, Evaluation, AssignmentStatus, EvaluationStatus
 from apps.accounts.models import User
+from apps.notifications.models import Notification
 from .serializers import (
     EvaluationResultListSerializer,
     EvaluationResultDetailSerializer,
     CalibrationResultItemSerializer,
     CalibrationAdjustRequestSerializer,
     AppealCreateSerializer,
+    AppealRejectSerializer,
     AcknowledgeRequestSerializer
 )
-from .services import sync_user_evaluation_results
+from .services import needs_discussion, sync_survey_results, RELEASED_STATUSES
+from apps.common.permissions import IsHRAdmin, is_university_admin, is_university_teacher, is_manager_of
 from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
 
 class MyResultsListView(APIView):
@@ -36,41 +41,17 @@ class MyResultsListView(APIView):
 
     @extend_schema(responses={200: EvaluationResultListSerializer(many=True)})
     def get(self, request):
-        # Dynamically sync real results from actual submitted evaluations in Reports & Response Analytics
-        sync_user_evaluation_results(request.user)
+        sync_survey_results(request.user)
 
-        qs = EvaluationResult.objects.filter(evaluatee=request.user)
+        # Scores stay hidden from the evaluatee until HR publishes them
+        qs = EvaluationResult.objects.filter(evaluatee=request.user, status__in=RELEASED_STATUSES)
         cycle_id = request.query_params.get('cycle_id')
         if cycle_id:
             qs = qs.filter(cycle_id=cycle_id)
 
-        # Non-staff evaluatees can see results that are calculated/published/acknowledged
-        if not (request.user.is_staff or request.user.is_superuser):
-            qs = qs.filter(status__in=[ResultStatus.CALCULATED, ResultStatus.CALIBRATED, ResultStatus.APPROVED, ResultStatus.PUBLISHED, ResultStatus.ACKNOWLEDGED, 'DISPUTED'])
-
         qs = qs.select_related('cycle', 'evaluatee').order_by('-cycle__end_date', '-id')
         serializer = EvaluationResultListSerializer(qs, many=True)
         return Response(serializer.data)
-
-
-class GenerateMyResultView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(responses={200: EvaluationResultDetailSerializer})
-    def post(self, request):
-        user = request.user
-        # Dynamically sync real results from actual submitted evaluations
-        sync_user_evaluation_results(user)
-
-        res = EvaluationResult.objects.filter(evaluatee=user).order_by('-id').first()
-        if not res:
-            return Response(
-                {"error": "No evaluation responses have been submitted for your account or forms yet. Share your live form link with respondents to gather feedback!"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        serializer = EvaluationResultDetailSerializer(res, context={'request': request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 class ResultDetailView(APIView):
@@ -78,9 +59,6 @@ class ResultDetailView(APIView):
 
     @extend_schema(responses={200: EvaluationResultDetailSerializer})
     def get(self, request, pk):
-        # Sync real data for the evaluatee if viewing their own result
-        sync_user_evaluation_results(request.user)
-
         try:
             result = EvaluationResult.objects.select_related(
                 'cycle',
@@ -94,15 +72,12 @@ class ResultDetailView(APIView):
             raise NotFound("Evaluation result not found")
 
         # Permission check: Evaluatee, Teacher viewing own Student result, or Admin
-        from apps.common.permissions import is_university_admin, is_university_teacher
-        is_own_student = UserOrgMembership.objects.filter(manager=request.user, user_id=result.evaluatee_id).exists()
-        is_teacher_student = is_university_teacher(request.user) and (
-            result.evaluatee.teacher_id == request.user.id or is_own_student
-        )
-        if (result.evaluatee_id != request.user.id and 
-            not is_teacher_student and
-            not is_university_admin(request.user)):
-            raise PermissionDenied("You do not have permission to view this result")
+        if not is_university_admin(request.user):
+            if result.evaluatee_id == request.user.id:
+                if result.status not in RELEASED_STATUSES:
+                    raise PermissionDenied("This result has not been published yet")
+            elif not is_manager_of(request.user, result.evaluatee):
+                raise PermissionDenied("You do not have permission to view this result")
 
         serializer = EvaluationResultDetailSerializer(result, context={'request': request})
         return Response(serializer.data)
@@ -114,12 +89,18 @@ class AcknowledgeResultView(APIView):
     @extend_schema(request=AcknowledgeRequestSerializer, responses={200: dict})
     def post(self, request, pk):
         try:
-            result = EvaluationResult.objects.select_related('evaluatee').get(pk=pk)
+            result = EvaluationResult.objects.select_related('evaluatee', 'cycle').get(pk=pk)
         except EvaluationResult.DoesNotExist:
             raise NotFound("Result not found")
 
         if result.evaluatee_id != request.user.id and not request.user.is_superuser:
             raise PermissionDenied("You can only acknowledge your own results")
+        if result.status != ResultStatus.PUBLISHED:
+            raise ValidationError("Only published results without an open appeal can be acknowledged")
+        if result.acknowledged_at is not None:
+            raise ValidationError("This result is already acknowledged")
+        if needs_discussion(result):
+            raise ValidationError("Your manager must first record the discussion about this result")
 
         serializer = AcknowledgeRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -128,7 +109,9 @@ class AcknowledgeResultView(APIView):
         now = timezone.now()
         result.acknowledged_at = now
         if comment:
-            result.summary_comment = comment
+            # Keep the reviewers' summary; the employee's remark is added below it
+            note = f"[Employee comment] {comment}"
+            result.summary_comment = f"{result.summary_comment}\n\n{note}" if result.summary_comment else note
         result.updated_at = now
         result.save()
 
@@ -146,12 +129,18 @@ class AppealResultView(APIView):
     @extend_schema(request=AppealCreateSerializer, responses={200: dict})
     def post(self, request, pk):
         try:
-            result = EvaluationResult.objects.select_related('evaluatee').get(pk=pk)
+            result = EvaluationResult.objects.select_related('evaluatee', 'cycle').get(pk=pk)
         except EvaluationResult.DoesNotExist:
             raise NotFound("Result not found")
 
         if result.evaluatee_id != request.user.id and not request.user.is_superuser:
             raise PermissionDenied("You can only appeal your own results")
+        if result.status != ResultStatus.PUBLISHED:
+            raise ValidationError("Only published results can be appealed")
+        if result.acknowledged_at is not None:
+            raise ValidationError("You have already accepted this result by acknowledging it")
+        if result.cycle.status == 'CLOSED':
+            raise ValidationError("This cycle is closed")
 
         if result.appeals.exists():
             return Response(
@@ -176,6 +165,23 @@ class AppealResultView(APIView):
             result.updated_at = now
             result.save()
 
+            name = result.evaluatee.get_full_name() or result.evaluatee.username
+            hr_users = User.objects.filter(is_active=True).filter(
+                Q(is_staff=True) | Q(is_superuser=True)
+                | Q(user_roles__role__code__in=['SUPER_ADMIN', 'HR_ADMIN', 'ADMIN'])
+            ).values_list('id', flat=True)
+            for user_id in set(hr_users):
+                Notification.objects.create(
+                    user_id=user_id,
+                    template_code='APPEAL_FILED',
+                    title=f"{name} appealed a result"[:200],
+                    message=reason[:500],
+                    link_url='/admin/calibration',
+                    entity_type='RESULT',
+                    entity_id=result.id,
+                    status='SENT',
+                )
+
         return Response({
             "success": True,
             "message": "Appeal submitted successfully and is pending review",
@@ -184,8 +190,48 @@ class AppealResultView(APIView):
         })
 
 
+class RejectAppealView(APIView):
+    """HR keeps the published score and tells the employee why. (Accepting is a calibration.)"""
+    permission_classes = [IsHRAdmin]
+
+    @extend_schema(request=AppealRejectSerializer, responses={200: dict})
+    def post(self, request, pk):
+        serializer = AppealRejectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data['reason']
+
+        with transaction.atomic():
+            try:
+                result = EvaluationResult.objects.select_for_update().get(pk=pk)
+            except EvaluationResult.DoesNotExist:
+                raise NotFound("Result not found")
+            if result.evaluatee_id == request.user.id:
+                raise PermissionDenied("You cannot decide your own appeal")
+            closed = result.appeals.filter(status__in=['OPEN', 'UNDER_REVIEW']).update(
+                status='REJECTED', resolution=reason, resolved_by=request.user, resolved_at=timezone.now()
+            )
+            if not closed:
+                raise ValidationError("This result has no open appeal")
+            result.status = ResultStatus.PUBLISHED
+            result.updated_at = timezone.now()
+            result.save(update_fields=['status', 'updated_at'])
+            log_action(request, 'REJECT_APPEAL', 'RESULT', result.id, reason=reason)
+            Notification.objects.create(
+                user_id=result.evaluatee_id,
+                template_code='APPEAL_REJECTED',
+                title="Your appeal was not accepted",
+                message=f"Your score stays {result.final_score}. Reason: {reason}"[:1000],
+                link_url=f"/my-results/{result.id}",
+                entity_type='RESULT',
+                entity_id=result.id,
+                status='SENT',
+            )
+
+        return Response({"success": True, "message": "Appeal rejected; the score is unchanged", "status": result.status})
+
+
 class CalibrationResultsListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsHRAdmin]
 
     @extend_schema(responses={200: dict})
     def get(self, request):
@@ -194,6 +240,7 @@ class CalibrationResultsListView(APIView):
             'evaluatee'
         ).prefetch_related(
             'adjustments__adjusted_by',
+            'appeals',
             'evaluatee__memberships__org_unit',
             'evaluatee__memberships__position'
         )
@@ -235,7 +282,7 @@ class CalibrationResultsListView(APIView):
 
 
 class ApplyCalibrationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsHRAdmin]
 
     @extend_schema(request=CalibrationAdjustRequestSerializer, responses={200: dict})
     def post(self, request):
@@ -252,11 +299,15 @@ class ApplyCalibrationView(APIView):
         except EvaluationResult.DoesNotExist:
             raise NotFound("Result not found")
 
+        if result.status == ResultStatus.PUBLISHED:
+            raise ValidationError("This result is already published. Scores can change only before publishing, or after the employee appeals.")
+        is_appealed = result.status == 'DISPUTED'
+
         # Session check / auto-resolution
         session_id = data.get('session_id')
         session = None
         if session_id:
-            session = CalibrationSession.objects.filter(pk=session_id).first()
+            session = CalibrationSession.objects.filter(pk=session_id, cycle=result.cycle).first()
         if not session:
             # Look for existing session in cycle or create one
             session = CalibrationSession.objects.filter(cycle=result.cycle).first()
@@ -269,16 +320,40 @@ class ApplyCalibrationView(APIView):
                     scheduled_at=timezone.now()
                 )
 
-        # Call Oracle PL/SQL procedure SORNTOLA.pkg_evaluation.apply_calibration
-        OracleEvaluationProcs.apply_calibration(
-            session_id=session.id,
-            result_id=result.id,
-            new_score=float(new_score),
-            reason=reason,
-            user_id=request.user.id
-        )
+        with transaction.atomic():
+            # Call Oracle PL/SQL procedure SORNTOLA.pkg_evaluation.apply_calibration
+            OracleEvaluationProcs.apply_calibration(
+                session_id=session.id,
+                result_id=result.id,
+                new_score=float(new_score),
+                reason=reason,
+                user_id=request.user.id
+            )
+            result.refresh_from_db()
+            log_action(
+                request, 'ACCEPT_APPEAL' if is_appealed else 'ADJUST_SCORE', 'RESULT', result.id,
+                new_score=float(new_score), reason=reason,
+            )
 
-        result.refresh_from_db()
+            if is_appealed:
+                # The employee has already seen this result: release the corrected
+                # score at once and close the appeal in their favour.
+                now = timezone.now()
+                result.status = ResultStatus.PUBLISHED
+                result.save(update_fields=['status'])
+                result.appeals.filter(status__in=['OPEN', 'UNDER_REVIEW']).update(
+                    status='UPHELD', resolution=reason, resolved_by=request.user, resolved_at=now
+                )
+                Notification.objects.create(
+                    user=result.evaluatee,
+                    title="Your appeal was upheld",
+                    message=f'Your score for "{result.cycle.name}" was changed to {result.final_score}. Reason: {reason}',
+                    link_url=f"/my-results/{result.id}",
+                    entity_type='RESULT',
+                    entity_id=result.id,
+                    status='SENT',
+                )
+
         return Response({
             "success": True,
             "message": "Calibration score applied successfully",
@@ -296,12 +371,10 @@ class TeamResultsListView(APIView):
     @extend_schema(responses={200: EvaluationResultListSerializer(many=True)})
     def get(self, request):
         user = request.user
-        from apps.organization.models import UserOrgMembership
-        from apps.common.permissions import is_university_admin, is_university_teacher
         from django.db import models
         if is_university_admin(user):
-            # Admin sees all Teacher reports/results
-            qs = EvaluationResult.objects.filter(evaluatee__user_type='TEACHER')
+            # HR follows everyone; survey results are on the reports page
+            qs = EvaluationResult.objects.exclude(cycle__code__startswith=SURVEY_CYCLE_PREFIX)
         elif is_university_teacher(user):
             # Teacher sees only their own students' results
             subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
@@ -310,7 +383,10 @@ class TeamResultsListView(APIView):
             ).distinct()
         else:
             subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
-            qs = EvaluationResult.objects.filter(models.Q(evaluatee_id__in=subordinate_ids) | models.Q(evaluatee=user))
+            qs = EvaluationResult.objects.filter(
+                models.Q(evaluatee_id__in=subordinate_ids) |
+                models.Q(evaluatee=user, status__in=RELEASED_STATUSES)
+            )
 
         cycle_id = request.query_params.get('cycle_id')
         if cycle_id:
@@ -326,9 +402,16 @@ class ApproveResultView(APIView):
 
     def post(self, request, pk):
         try:
-            result = EvaluationResult.objects.select_related('cycle').get(pk=pk)
+            result = EvaluationResult.objects.select_related('cycle', 'evaluatee').get(pk=pk)
         except EvaluationResult.DoesNotExist:
             raise NotFound("Result not found")
+
+        if result.evaluatee_id == request.user.id:
+            raise PermissionDenied("You cannot approve your own result")
+        if not (is_university_admin(request.user) or is_manager_of(request.user, result.evaluatee)):
+            raise PermissionDenied("Only the employee's manager or an administrator can approve this result")
+        if result.status not in (ResultStatus.CALCULATED, ResultStatus.CALIBRATED):
+            raise ValidationError(f"Only calculated or calibrated results can be approved (current status: {result.status})")
 
         from .models import WorkflowStep, ResultApproval
         step = WorkflowStep.objects.filter(cycle=result.cycle).first()
@@ -355,6 +438,7 @@ class ApproveResultView(APIView):
             result.status = ResultStatus.APPROVED
             result.updated_at = now
             result.save(update_fields=['status', 'updated_at'])
+            log_action(request, 'APPROVE_RESULT', 'RESULT', result.id)
 
         return Response({
             "success": True,

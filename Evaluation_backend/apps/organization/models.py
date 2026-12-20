@@ -3,12 +3,12 @@ from django.utils import timezone
 from apps.common.models import OracleEmptyStringCleanMixin
 
 class UnitType(models.TextChoices):
-    UNIVERSITY = 'UNIVERSITY', 'University'
+    COMPANY = 'COMPANY', 'Company'
     FACULTY = 'FACULTY', 'Faculty'
     DEPARTMENT = 'DEPARTMENT', 'Department'
-    OFFICE = 'OFFICE', 'Office'
     DIVISION = 'DIVISION', 'Division'
     TEAM = 'TEAM', 'Team'
+    CLASS = 'CLASS', 'Class'
 
 class OrgUnit(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)

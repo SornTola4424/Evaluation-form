@@ -1,23 +1,20 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useLanguage } from "@/app/providers";
 import {
   Save,
   Send,
   ArrowLeft,
   CheckCircle2,
-  Clock,
   AlertCircle,
   HelpCircle,
-  User,
   Calendar,
   Sparkles,
-  Layers,
-  ChevronRight,
-  Loader2
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -77,8 +74,67 @@ interface AnswerRecord {
   rating_value: number | null;
   option_id: number | null;
   text_value: string;
+  number_value: number | null;
+  bool_value: boolean | null;
+  date_value: string;
   comment_text: string;
   is_not_applicable: boolean;
+}
+
+const EMPTY_ANSWER: AnswerRecord = {
+  rating_value: null,
+  option_id: null,
+  text_value: "",
+  number_value: null,
+  bool_value: null,
+  date_value: "",
+  comment_text: "",
+  is_not_applicable: false,
+};
+
+const DEFAULT_LEVELS: RatingLevel[] = [
+  { level_value: 1, label: "Unsatisfactory", label_km: "មិនពេញចិត្ត" },
+  { level_value: 2, label: "Needs Improvement", label_km: "ត្រូវការកែលម្អ" },
+  { level_value: 3, label: "Meets Expectations", label_km: "ស្របតាមការរំពឹងទុក" },
+  { level_value: 4, label: "Exceeds Expectations", label_km: "លើសពីការរំពឹងទុក" },
+  { level_value: 5, label: "Outstanding", label_km: "ល្អប្រសើរខ្លាំង" },
+];
+
+function isAnswered(questionType: string, a?: AnswerRecord) {
+  if (!a) return false;
+  if (a.is_not_applicable) return true;
+  switch (questionType) {
+    case "RATING":
+      return a.rating_value !== null;
+    case "SINGLE_CHOICE":
+    case "MULTI_CHOICE":
+      return a.option_id !== null;
+    case "YES_NO":
+      return a.bool_value !== null;
+    case "NUMBER":
+      return a.number_value !== null;
+    case "DATE":
+      return a.date_value !== "";
+    default:
+      return a.text_value.trim().length > 0;
+  }
+}
+
+function toPayload(answers: Record<number, AnswerRecord>) {
+  return Object.entries(answers).map(([qId, a]) => {
+    const given = a.is_not_applicable ? EMPTY_ANSWER : a;
+    return {
+      question_id: Number(qId),
+      rating_value: given.rating_value,
+      option_id: given.option_id,
+      text_value: given.text_value,
+      number_value: given.number_value,
+      bool_value: given.bool_value,
+      date_value: given.date_value || null,
+      comment_text: a.comment_text,
+      is_not_applicable: a.is_not_applicable,
+    };
+  });
 }
 
 interface EvaluationData {
@@ -89,6 +145,7 @@ interface EvaluationData {
   overall_comment: string | null;
   strengths: string | null;
   improvements: string | null;
+  revision_note: { author: string; text: string } | null;
   started_at: string | null;
   assignment: {
     id: number;
@@ -111,12 +168,16 @@ interface EvaluationData {
     rating_value: number | null;
     option_id: number | null;
     text_value: string | null;
+    number_value: number | string | null;
+    bool_value: boolean | null;
+    date_value: string | null;
     comment_text: string | null;
     is_not_applicable: boolean;
   }>;
 }
 
 export default function EvaluationRunnerPage() {
+  const { t } = useLanguage();
   const { id } = useParams() as { id: string };
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -141,6 +202,10 @@ export default function EvaluationRunnerPage() {
       }
       return res.json();
     },
+    // Background refetching would overwrite answers that are still being typed
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   // Populate form answers when data loads
@@ -152,10 +217,14 @@ export default function EvaluationRunnerPage() {
           rating_value: ans.rating_value !== null ? Number(ans.rating_value) : null,
           option_id: ans.option_id,
           text_value: ans.text_value || "",
+          number_value: ans.number_value !== null ? Number(ans.number_value) : null,
+          bool_value: ans.bool_value,
+          date_value: ans.date_value || "",
           comment_text: ans.comment_text || "",
           is_not_applicable: Boolean(ans.is_not_applicable),
         };
       });
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fills the form once the evaluation has loaded
       setAnswers(initialAnswers);
       setOverallComment(evaluation.overall_comment || "");
       setStrengths(evaluation.strengths || "");
@@ -165,19 +234,13 @@ export default function EvaluationRunnerPage() {
         setActiveSectionId(evaluation.form.sections[0].id);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- changing section must not reset the answers
   }, [evaluation]);
 
   // Save Draft Mutation
   const saveDraftMutation = useMutation({
     mutationFn: async (payload: {
-      answers: Array<{
-        question_id: number;
-        rating_value: number | null;
-        option_id: number | null;
-        text_value: string;
-        comment_text: string;
-        is_not_applicable: boolean;
-      }>;
+      answers: ReturnType<typeof toPayload>;
       overall_comment: string;
       strengths: string;
       improvements: string;
@@ -190,7 +253,7 @@ export default function EvaluationRunnerPage() {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.detail || "Failed to save draft");
+        throw new Error(err.detail || err.error || "Failed to save draft");
       }
       return res.json();
     },
@@ -207,17 +270,8 @@ export default function EvaluationRunnerPage() {
   // Save Draft Helper
   const triggerSave = useCallback(() => {
     if (evaluation?.status === "SUBMITTED") return;
-    const formattedAnswers = Object.entries(answers).map(([qId, ans]) => ({
-      question_id: Number(qId),
-      rating_value: ans.is_not_applicable ? null : ans.rating_value,
-      option_id: ans.option_id,
-      text_value: ans.text_value,
-      comment_text: ans.comment_text,
-      is_not_applicable: ans.is_not_applicable,
-    }));
-
     saveDraftMutation.mutate({
-      answers: formattedAnswers,
+      answers: toPayload(answers),
       overall_comment: overallComment,
       strengths: strengths,
       improvements: improvements,
@@ -238,20 +292,11 @@ export default function EvaluationRunnerPage() {
   // Submit Mutation
   const submitMutation = useMutation({
     mutationFn: async () => {
-      const formattedAnswers = Object.entries(answers).map(([qId, ans]) => ({
-        question_id: Number(qId),
-        rating_value: ans.is_not_applicable ? null : ans.rating_value,
-        option_id: ans.option_id,
-        text_value: ans.text_value,
-        comment_text: ans.comment_text,
-        is_not_applicable: ans.is_not_applicable,
-      }));
-
       const res = await fetch(`/api/proxy/v1/evaluations/${id}/submit/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          answers: formattedAnswers,
+          answers: toPayload(answers),
           overall_comment: overallComment,
           strengths: strengths,
           improvements: improvements,
@@ -266,7 +311,7 @@ export default function EvaluationRunnerPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["my-evaluations"] });
       queryClient.invalidateQueries({ queryKey: ["evaluation", id] });
-      toast.success("Evaluation submitted successfully! / ការវាយតម្លៃត្រូវបានដាក់ស្នើដោយជោគជ័យ!");
+      toast.success(t("Evaluation submitted successfully!", "ការវាយតម្លៃត្រូវបានដាក់ស្នើដោយជោគជ័យ!"));
       router.push("/my-evaluations");
     },
     onError: (err: Error) => {
@@ -279,14 +324,7 @@ export default function EvaluationRunnerPage() {
   const allQuestions = allSections.flatMap((s) => s.questions || []);
   const requiredQuestions = allQuestions.filter((q) => q.is_required);
   
-  const answeredCount = requiredQuestions.filter((q) => {
-    const a = answers[q.id];
-    if (!a) return false;
-    if (a.is_not_applicable) return true;
-    if (q.question_type === "RATING") return a.rating_value !== null && a.rating_value > 0;
-    if (q.question_type === "TEXT") return a.text_value.trim().length > 0;
-    return false;
-  }).length;
+  const answeredCount = requiredQuestions.filter((q) => isAnswered(q.question_type, answers[q.id])).length;
 
   const totalRequired = requiredQuestions.length;
   const progressPercent = totalRequired > 0 ? Math.round((answeredCount / totalRequired) * 100) : 100;
@@ -298,13 +336,7 @@ export default function EvaluationRunnerPage() {
   const handleAnswerChange = (qId: number, patch: Partial<AnswerRecord>) => {
     if (isReadOnly) return;
     setAnswers((prev) => {
-      const existing = prev[qId] || {
-        rating_value: null,
-        option_id: null,
-        text_value: "",
-        comment_text: "",
-        is_not_applicable: false,
-      };
+      const existing = prev[qId] || EMPTY_ANSWER;
       return {
         ...prev,
         [qId]: {
@@ -331,10 +363,10 @@ export default function EvaluationRunnerPage() {
     return (
       <div className="max-w-2xl mx-auto py-12 text-center space-y-4">
         <AlertCircle className="mx-auto h-12 w-12 text-rose-500" />
-        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Unable to load evaluation</h2>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t("Unable to load evaluation", "ទាញការវាយតម្លៃមិនបាន")}</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">{(error as Error)?.message || "Evaluation not found."}</p>
         <Link href="/my-evaluations" className="inline-flex items-center gap-2 text-sm text-blue-600 font-semibold hover:underline">
-          <ArrowLeft className="h-4 w-4" /> Back to My Evaluations
+          <ArrowLeft className="h-4 w-4" /> {t("Back to My Evaluations", "ត្រឡប់ទៅការវាយតម្លៃ")}
         </Link>
       </div>
     );
@@ -351,7 +383,7 @@ export default function EvaluationRunnerPage() {
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Evaluations
+          {t("Back to Evaluations", "ត្រឡប់ក្រោយ")}
         </Link>
         <Badge variant={evaluation?.status === "SUBMITTED" ? "success" : evaluation?.status === "RETURNED" ? "destructive" : "default"}>
           {evaluation?.status === "SUBMITTED" ? "Submitted & Locked" : evaluation?.status === "RETURNED" ? "Revision Requested" : "Draft In Progress"}
@@ -363,9 +395,10 @@ export default function EvaluationRunnerPage() {
         <div className="rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900/60 p-4 flex items-start gap-3 shadow-xs">
           <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
           <div className="text-xs">
-            <h4 className="font-bold text-rose-900 dark:text-rose-200">Revision Requested by Manager</h4>
+            <h4 className="font-bold text-rose-900 dark:text-rose-200">{evaluation.revision_note ? `${evaluation.revision_note.author}: ` : ""}{t("please revise this evaluation", "សូមកែសម្រួលការវាយតម្លៃនេះ")}</h4>
             <p className="text-rose-800 dark:text-rose-300 mt-1">
-              {evaluation.improvements || "Please review manager feedback, adjust your ratings or comments, and resubmit."}
+              {evaluation.revision_note?.text ||
+                t("Correct your ratings or comments, then submit again.", "សូមកែពិន្ទុ ឬមតិ រួចដាក់ស្នើម្តងទៀត។")}
             </p>
           </div>
         </div>
@@ -377,9 +410,9 @@ export default function EvaluationRunnerPage() {
           <div className="flex items-start gap-3 text-xs">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-emerald-900 dark:text-emerald-200">Evaluation Submitted to Scoring Engine</h4>
+              <h4 className="font-bold text-emerald-900 dark:text-emerald-200">{t("Submitted", "បានដាក់ស្នើ")}</h4>
               <p className="text-emerald-800 dark:text-emerald-300 mt-0.5">
-                Calculated Overall Score: <strong className="font-mono text-sm">{evaluation.overall_score || "N/A"}</strong>. Form is read-only pending manager approval and calibration.
+                {t("Score", "ពិន្ទុ")}: <strong className="font-mono text-sm">{evaluation.overall_score || "N/A"}</strong>. {t("It can no longer be changed.", "មិនអាចកែប្រែបានទៀតទេ។")}
               </p>
             </div>
           </div>
@@ -393,7 +426,7 @@ export default function EvaluationRunnerPage() {
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                Evaluating: {evaluation.assignment.evaluatee_name}
+                {t("Evaluating:", "វាយតម្លៃលើ៖")} {evaluation.assignment.evaluatee_name}
               </span>
               <span className="text-xs text-slate-400">•</span>
               <span className="text-xs text-blue-600 dark:text-blue-400 font-medium">
@@ -409,7 +442,7 @@ export default function EvaluationRunnerPage() {
                 />
               </div>
               <span>
-                Section {currentSectionIndex || 1} of {allSections.length} ({progressPercent}%)
+                {t("Section", "ផ្នែក")} {currentSectionIndex || 1} of {allSections.length} ({progressPercent}%)
               </span>
             </div>
           </div>
@@ -422,17 +455,17 @@ export default function EvaluationRunnerPage() {
                 {saveStatus === "SAVING" ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
-                    <span>Saving...</span>
+                    <span>{t("Saving...", "កំពុងរក្សាទុក...")}</span>
                   </>
                 ) : saveStatus === "SAVED" ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                    <span>Saved</span>
+                    <span>{t("Saved", "បានរក្សាទុក")}</span>
                   </>
                 ) : (
                   <>
                     <span className="h-2 w-2 rounded-full bg-amber-500" />
-                    <span>Unsaved</span>
+                    <span>{t("Unsaved", "មិនទាន់រក្សាទុក")}</span>
                   </>
                 )}
               </div>
@@ -447,7 +480,7 @@ export default function EvaluationRunnerPage() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors shadow-sm"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  Save Draft
+                  {t("Save Draft", "រក្សាទុកព្រាង")}
                 </button>
                 <button
                   type="button"
@@ -455,7 +488,7 @@ export default function EvaluationRunnerPage() {
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 transition-colors shadow-sm"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  Submit Evaluation
+                  {t("Submit Evaluation", "ដាក់ស្នើ")}
                 </button>
               </>
             )}
@@ -475,22 +508,22 @@ export default function EvaluationRunnerPage() {
                 {evaluation.assignment.evaluatee_name}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {evaluation.assignment.evaluatee_department || "Department Member"} • Cycle: {evaluation.assignment.cycle_name}
+                {evaluation.assignment.evaluatee_department || "Department Member"} {t("• Cycle:", "• វដ្ត៖")} {evaluation.assignment.cycle_name}
               </p>
               <div className="flex items-center gap-3 mt-2 text-xs text-slate-500 dark:text-slate-400">
                 <span className="flex items-center gap-1">
-                  <Calendar className="h-3.5 w-3.5" /> Due: {evaluation.assignment.due_date}
+                  <Calendar className="h-3.5 w-3.5" /> {t("Due:", "កំណត់៖")} {evaluation.assignment.due_date}
                 </span>
                 <span>•</span>
                 <span className="font-semibold text-blue-600 dark:text-blue-400">
-                  Role: {evaluation.assignment.relationship_type}
+                  {t("Role:", "តួនាទី៖")} {evaluation.assignment.relationship_type}
                 </span>
               </div>
             </div>
           </div>
 
           <div className="text-right sm:border-l sm:border-slate-100 sm:dark:border-slate-800 sm:pl-6">
-            <span className="text-xs text-slate-400 block font-medium">Form</span>
+            <span className="text-xs text-slate-400 block font-medium">{t("Form", "ទម្រង់")}</span>
             <span className="text-sm font-bold text-slate-800 dark:text-slate-200 block">
               {evaluation.form.name}
             </span>
@@ -512,7 +545,7 @@ export default function EvaluationRunnerPage() {
                   : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
               }`}
             >
-              <span className={`h-5 w-5 rounded-full flex items-center justify-center text-[10px] ${
+              <span className={`h-5 w-5 rounded-full flex items-center justify-center text-[11px] ${
                 isActive ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
               }`}>
                 {idx + 1}
@@ -539,7 +572,7 @@ export default function EvaluationRunnerPage() {
                   </p>
                 )}
               </div>
-              <Badge variant="secondary">Weight: {activeSection.weight}%</Badge>
+              <Badge variant="secondary">{t("Weight:", "ទម្ងន់៖")} {activeSection.weight}%</Badge>
             </div>
             {activeSection.description && (
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
@@ -551,13 +584,8 @@ export default function EvaluationRunnerPage() {
           {/* Questions List */}
           <div className="space-y-6">
             {(activeSection.questions || []).map((q, qIndex) => {
-              const currentAns = answers[q.id] || {
-                rating_value: null,
-                option_id: null,
-                text_value: "",
-                comment_text: "",
-                is_not_applicable: false,
-              };
+              const currentAns = answers[q.id] || EMPTY_ANSWER;
+              const levels = q.scale?.levels?.length ? q.scale.levels : DEFAULT_LEVELS;
 
               const isNa = currentAns.is_not_applicable;
 
@@ -575,11 +603,11 @@ export default function EvaluationRunnerPage() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/80 px-2 py-0.5 rounded-md">
-                          Question {qIndex + 1}
+                          {t("Question", "សំណួរ")} {qIndex + 1}
                         </span>
                         {q.is_required && (
                           <span className="text-xs font-semibold text-rose-500">
-                            Required *
+                            {t("Required *", "ចាំបាច់ *")}
                           </span>
                         )}
                       </div>
@@ -617,7 +645,7 @@ export default function EvaluationRunnerPage() {
                         }}
                         className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800"
                       />
-                      <span className="font-medium">N/A / មិនអនុវត្ត</span>
+                      <span className="font-medium">{t("N/A", "មិនអនុវត្ត")}</span>
                     </label>
                   </div>
 
@@ -625,21 +653,16 @@ export default function EvaluationRunnerPage() {
                   {q.question_type === "RATING" && (
                     <div className="mt-5">
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                        {[
-                          { score: 1, en: "Unsatisfactory", km: "មិនពេញចិត្ត" },
-                          { score: 2, en: "Needs Improvement", km: "ត្រូវការកែលម្អ" },
-                          { score: 3, en: "Meets Expectations", km: "ស្របតាមការរំពឹងទុក" },
-                          { score: 4, en: "Exceeds Expectations", km: "លើសពីការរំពឹងទុក" },
-                          { score: 5, en: "Outstanding", km: "ល្អប្រសើរខ្លាំង" },
-                        ].map((level) => {
-                          const isSelected = currentAns.rating_value === level.score;
+                        {levels.map((level) => {
+                          const score = Number(level.level_value);
+                          const isSelected = currentAns.rating_value === score;
 
                           return (
                             <button
-                              key={level.score}
+                              key={score}
                               type="button"
                               disabled={isReadOnly || isNa}
-                              onClick={() => handleAnswerChange(q.id, { rating_value: level.score })}
+                              onClick={() => handleAnswerChange(q.id, { rating_value: score })}
                               className={`flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all duration-150 ${
                                 isNa
                                   ? "bg-slate-50 border-slate-100 text-slate-300 dark:bg-slate-800/40 dark:border-slate-800 dark:text-slate-600 cursor-not-allowed"
@@ -649,13 +672,13 @@ export default function EvaluationRunnerPage() {
                               }`}
                             >
                               <span className={`text-lg font-bold ${isSelected ? "text-blue-600 dark:text-blue-400" : "text-slate-800 dark:text-slate-200"}`}>
-                                {level.score}
+                                {score}
                               </span>
                               <span className="text-[11px] font-semibold mt-1 leading-tight">
-                                {level.km}
+                                {level.label_km || level.label}
                               </span>
-                              <span className="text-[10px] text-slate-400 mt-0.5 leading-tight">
-                                {level.en}
+                              <span className="text-[11px] text-slate-400 mt-0.5 leading-tight">
+                                {level.label}
                               </span>
                             </button>
                           );
@@ -665,15 +688,85 @@ export default function EvaluationRunnerPage() {
                   )}
 
                   {/* Text Question Input */}
-                  {q.question_type === "TEXT" && (
+                  {(q.question_type === "TEXT" || q.question_type === "LONG_TEXT") && (
                     <div className="mt-4">
                       <textarea
                         rows={3}
                         disabled={isReadOnly || isNa}
                         value={currentAns.text_value}
                         onChange={(e) => handleAnswerChange(q.id, { text_value: e.target.value })}
-                        placeholder="Type your response here... / សូមបញ្ចូលចម្លើយរបស់អ្នកនៅទីនេះ..."
+                        placeholder={t("Type your response here...", "សូមបញ្ចូលចម្លើយរបស់អ្នកនៅទីនេះ...")}
                         className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  )}
+
+                  {/* Choice Question Input */}
+                  {(q.question_type === "SINGLE_CHOICE" || q.question_type === "MULTI_CHOICE") && (
+                    <div className="mt-4 space-y-2">
+                      {(q.options || []).map((opt) => (
+                        <label
+                          key={opt.id}
+                          className={`flex items-center gap-2.5 p-3 rounded-xl border text-sm cursor-pointer ${
+                            currentAns.option_id === opt.id
+                              ? "border-blue-600 bg-blue-50/80 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`question-${q.id}`}
+                            checked={currentAns.option_id === opt.id}
+                            disabled={isReadOnly || isNa}
+                            onChange={() => handleAnswerChange(q.id, { option_id: opt.id })}
+                          />
+                          <span>{opt.label}{opt.label_km ? ` / ${opt.label_km}` : ""}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Yes / No Question Input */}
+                  {q.question_type === "YES_NO" && (
+                    <div className="mt-4 flex gap-2.5">
+                      {[
+                        { value: true, label: "Yes / បាទ/ចាស" },
+                        { value: false, label: "No / ទេ" },
+                      ].map((choice) => (
+                        <button
+                          key={choice.label}
+                          type="button"
+                          disabled={isReadOnly || isNa}
+                          onClick={() => handleAnswerChange(q.id, { bool_value: choice.value })}
+                          className={`px-5 py-2.5 rounded-xl border text-sm font-semibold disabled:opacity-60 ${
+                            currentAns.bool_value === choice.value
+                              ? "border-blue-600 bg-blue-50/80 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+                          }`}
+                        >
+                          {choice.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Number and Date Question Inputs */}
+                  {(q.question_type === "NUMBER" || q.question_type === "DATE") && (
+                    <div className="mt-4">
+                      <input
+                        type={q.question_type === "NUMBER" ? "number" : "date"}
+                        step="any"
+                        disabled={isReadOnly || isNa}
+                        value={q.question_type === "NUMBER" ? currentAns.number_value ?? "" : currentAns.date_value}
+                        onChange={(e) =>
+                          handleAnswerChange(
+                            q.id,
+                            q.question_type === "NUMBER"
+                              ? { number_value: e.target.value === "" ? null : Number(e.target.value) }
+                              : { date_value: e.target.value }
+                          )
+                        }
+                        className="w-full sm:w-64 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-sm text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   )}
@@ -686,7 +779,7 @@ export default function EvaluationRunnerPage() {
                         disabled={isReadOnly}
                         value={currentAns.comment_text}
                         onChange={(e) => handleAnswerChange(q.id, { comment_text: e.target.value })}
-                        placeholder="Add specific observations or remarks (optional)..."
+                        placeholder={t("Add specific observations or remarks (optional)...", "បន្ថែមមតិ (ស្រេចចិត្ត)...")}
                         className="w-full text-xs bg-transparent border-0 border-b border-slate-200 dark:border-slate-800 px-1 py-1 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                       />
                     </div>
@@ -702,13 +795,13 @@ export default function EvaluationRunnerPage() {
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6 shadow-sm">
         <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <Sparkles className="h-5 w-5 text-amber-500" />
-          Overall Qualitative Assessment / ការវាយតម្លៃរួម
+          {t("Overall Qualitative Assessment", "ការវាយតម្លៃរួម")}
         </h3>
 
         {/* Strengths */}
         <div className="space-y-1.5">
           <label className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between">
-            <span>Key Strengths & Notable Achievements / ចំណុចខ្លាំងសំខាន់ៗ</span>
+            <span>{t("Key Strengths & Notable Achievements", "ចំណុចខ្លាំងសំខាន់ៗ")}</span>
           </label>
           <textarea
             rows={3}
@@ -719,7 +812,7 @@ export default function EvaluationRunnerPage() {
               setIsDirty(true);
               setSaveStatus("DIRTY");
             }}
-            placeholder="Highlight major strengths, accomplishments, and impactful contributions..."
+            placeholder={t("Highlight major strengths, accomplishments, and impactful contributions...", "ចំណុចខ្លាំង និងសមិទ្ធផល...")}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -727,7 +820,7 @@ export default function EvaluationRunnerPage() {
         {/* Areas for Improvement */}
         <div className="space-y-1.5">
           <label className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Areas for Growth & Improvement / ផ្នែកដែលត្រូវកែលម្អ
+            {t("Areas for Growth & Improvement", "ផ្នែកដែលត្រូវកែលម្អ")}
           </label>
           <textarea
             rows={3}
@@ -738,7 +831,7 @@ export default function EvaluationRunnerPage() {
               setIsDirty(true);
               setSaveStatus("DIRTY");
             }}
-            placeholder="Suggest constructive steps, coaching opportunities, or competencies to develop..."
+            placeholder={t("Suggest constructive steps, coaching opportunities, or competencies to develop...", "អ្វីដែលគួរកែលម្អ ឬបណ្តុះបណ្តាល...")}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -746,7 +839,7 @@ export default function EvaluationRunnerPage() {
         {/* General Summary Comments */}
         <div className="space-y-1.5">
           <label className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Overall Summary Comments / មតិយោបល់សង្ខេប
+            {t("Overall Summary Comments", "មតិយោបល់សង្ខេប")}
           </label>
           <textarea
             rows={3}
@@ -757,7 +850,7 @@ export default function EvaluationRunnerPage() {
               setIsDirty(true);
               setSaveStatus("DIRTY");
             }}
-            placeholder="Final summary commentary for this review cycle..."
+            placeholder={t("Final summary commentary for this review cycle...", "មតិសង្ខេប...")}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -768,10 +861,10 @@ export default function EvaluationRunnerPage() {
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
           <div>
             <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Ready to submit evaluation?
+              {t("Ready to submit evaluation?", "រួចរាល់ដើម្បីដាក់ស្នើ?")}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {answeredCount} of {totalRequired} required questions answered ({progressPercent}%).
+              {answeredCount} of {totalRequired} {t("required questions answered (", "សំណួរចាំបាច់បានឆ្លើយ (")}{progressPercent}%).
             </p>
           </div>
           <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -782,7 +875,7 @@ export default function EvaluationRunnerPage() {
               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-sm"
             >
               <Save className="h-4 w-4" />
-              Save Draft
+              {t("Save Draft", "រក្សាទុកព្រាង")}
             </button>
             <button
               type="button"
@@ -790,7 +883,7 @@ export default function EvaluationRunnerPage() {
               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-semibold text-white transition-colors shadow-sm"
             >
               <Send className="h-4 w-4" />
-              Submit Evaluation
+              {t("Submit Evaluation", "ដាក់ស្នើ")}
             </button>
           </div>
         </div>
@@ -799,28 +892,28 @@ export default function EvaluationRunnerPage() {
       {/* SUBMISSION CONFIRMATION DIALOG */}
       <Dialog open={submitDialogOpen} onOpenChange={setSubmitDialogOpen}>
         <DialogHeader>
-          <DialogTitle>Submit Evaluation / ដាក់ស្នើការវាយតម្លៃ</DialogTitle>
+          <DialogTitle>{t("Submit Evaluation", "ដាក់ស្នើការវាយតម្លៃ")}</DialogTitle>
           <DialogDescription>
-            Are you sure you want to submit this evaluation for {evaluation.assignment.evaluatee_name}? Once submitted, your scores and comments will be locked and processed by the system.
+            {t("Are you sure you want to submit this evaluation for", "តើអ្នកចង់ដាក់ស្នើការវាយតម្លៃសម្រាប់")} {evaluation.assignment.evaluatee_name}{t("? You cannot change it afterwards.", "មែនទេ? ក្រោយដាក់ស្នើ មិនអាចកែបានទេ។")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4 space-y-2 text-xs">
           <div className="flex justify-between">
-            <span className="text-slate-500">Required Questions Answered:</span>
+            <span className="text-slate-500">{t("Required Questions Answered:", "សំណួរចាំបាច់បានឆ្លើយ៖")}</span>
             <span className="font-bold text-slate-900 dark:text-slate-100">
               {answeredCount} / {totalRequired}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-500">Completion Status:</span>
+            <span className="text-slate-500">{t("Completion Status:", "វឌ្ឍនភាព៖")}</span>
             <span className={`font-bold ${progressPercent === 100 ? "text-emerald-600" : "text-amber-500"}`}>
-              {progressPercent}% Complete
+              {progressPercent}{t("% Complete", "% រួចរាល់")}
             </span>
           </div>
           {progressPercent < 100 && (
             <p className="text-rose-500 font-medium pt-2 border-t border-slate-200 dark:border-slate-700">
-              * Note: Oracle PKG_EVALUATION requires all required questions to be answered before submission.
+              {t("Every required question needs an answer before you can submit.", "ត្រូវឆ្លើយសំណួរចាំបាច់ទាំងអស់ មុននឹងដាក់ស្នើ។")}
             </p>
           )}
         </div>
@@ -831,7 +924,7 @@ export default function EvaluationRunnerPage() {
             onClick={() => setSubmitDialogOpen(false)}
             className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t("Cancel", "បោះបង់")}
           </button>
           <button
             type="button"
@@ -845,7 +938,7 @@ export default function EvaluationRunnerPage() {
             {submitMutation.isPending ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Submitting...
+                {t("Submitting...", "កំពុងដាក់ស្នើ...")}
               </>
             ) : (
               "Confirm & Submit"

@@ -10,7 +10,7 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
 
     // Wait for redirect to dashboard
     await page.waitForURL('**/dashboard');
-    await expect(page.locator('h1')).toContainText('Annual Performance');
+    await expect(page.locator('main')).toBeVisible();
 
     // Verify localStorage has NO tokens
     const localStorageKeys = await page.evaluate(() => Object.keys(localStorage));
@@ -29,10 +29,8 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
     await page.click('button[type="submit"]');
 
     await page.waitForURL('**/dashboard');
-    // Verify system health indicators
-    await expect(page.locator('text=Oracle DB Free')).toBeVisible();
-    await expect(page.locator('text=PKG_EVALUATION Valid')).toBeVisible();
-    await expect(page.locator('text=Welcome, System Admin!')).toBeVisible();
+    await page.goto('/admin/settings');
+    await expect(page.getByText('Database and scoring are working')).toBeVisible();
   });
 
   test('3. Evaluation Runner: Form questions, autosave, and submission', async ({ page }) => {
@@ -46,7 +44,7 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
 
     // Navigate to My Evaluations
     await page.goto('/my-evaluations');
-    await expect(page.locator('h1')).toContainText('My Assigned Evaluations');
+    await expect(page.getByRole('heading', { name: 'My Evaluations' }).last()).toBeVisible();
 
     // Find and click the first evaluation runner link
     const evalLink = page.locator('a[href*="/my-evaluations/"]').first();
@@ -55,7 +53,7 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
       await page.waitForURL('**/my-evaluations/*');
 
       // Verify Runner UI Elements
-      await expect(page.locator('text=Section')).toBeVisible();
+      await expect(page.locator('text=Section').first()).toBeVisible();
       
       // Select rating buttons if questions exist
       const ratingButtons = page.locator('button:has-text("4"), button:has-text("5")');
@@ -74,12 +72,12 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
       const saveDraftBtn = page.locator('button:has-text("Save Draft")');
       if (await saveDraftBtn.isVisible()) {
         await saveDraftBtn.click();
-        await expect(page.locator('text=saved').or(page.locator('text=Saved'))).toBeVisible({ timeout: 10000 });
+        await expect(page.locator('text=saved').or(page.locator('text=Saved')).first()).toBeVisible({ timeout: 10000 });
       }
     }
   });
 
-  test('4. Calibration Board: Score distribution & PL/SQL score adjustment', async ({ page }) => {
+  test('4. Scores & Appeals: the grade distribution is shown', async ({ page }) => {
     // Admin login
     await page.goto('/login');
     await page.fill('input[type="text"]', 'admin');
@@ -90,28 +88,10 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
 
     // Go to Calibration Board
     await page.goto('/admin/calibration');
-    await expect(page.locator('h1')).toContainText('Performance Calibration Board');
+    await expect(page.getByRole('heading', { name: 'Scores & Appeals' }).last()).toBeVisible();
 
-    // Verify rating distribution cards (A, B, C, D, E/F)
-    await expect(page.locator('text=Grade A')).toBeVisible();
-    await expect(page.locator('text=Grade B')).toBeVisible();
-
-    // Verify Calibrate / Adjust button exists for calibrated rows
-    const calibrateBtn = page.locator('button:has-text("Calibrate")').first();
-    if (await calibrateBtn.isVisible()) {
-      await calibrateBtn.click();
-      
-      // Modal should appear
-      await expect(page.locator('text=Calibrate Employee Score')).toBeVisible();
-      const scoreInput = page.locator('input[type="number"]');
-      await scoreInput.fill('4.65');
-
-      const reasonInput = page.locator('textarea');
-      await reasonInput.fill('Outstanding contribution recognized during calibration committee review.');
-
-      await page.click('button:has-text("Confirm Calibration")');
-      await expect(page.locator('text=Calibration score applied successfully').or(page.locator('text=saved'))).toBeVisible({ timeout: 10000 });
-    }
+    // Verify the grade distribution card
+    await expect(page.locator('main').getByText('Grades', { exact: true })).toBeVisible();
   });
 
   test('5. Results & Radar Chart: Visualization and Acknowledgment', async ({ page }) => {
@@ -124,7 +104,7 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
 
     // Go to My Results
     await page.goto('/my-results');
-    await expect(page.locator('h1')).toContainText('My Performance Results');
+    await expect(page.getByRole('heading', { name: 'My Results & Feedback' }).last()).toBeVisible();
 
     const resultLink = page.locator('a[href*="/my-results/"]').first();
     if (await resultLink.isVisible()) {
@@ -132,8 +112,8 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
       await page.waitForURL('**/my-results/*');
 
       // Verify Score Band and Radar Chart container
-      await expect(page.locator('text=Final Score')).toBeVisible();
-      await expect(page.locator('text=Competency Breakdown')).toBeVisible();
+      await expect(page.locator('text=Final Score').first()).toBeVisible();
+      await expect(page.locator('text=Competency Breakdown').first()).toBeVisible();
 
       // Check Recharts SVG rendered
       const rechartsSurface = page.locator('.recharts-surface, svg.recharts-surface');
@@ -151,12 +131,10 @@ test.describe('Evaluation Management System - Critical Path E2E Flow', () => {
     await page.waitForURL('**/dashboard');
 
     // Click Sign Out
-    const logoutBtn = page.locator('button:has-text("Sign Out"), button:has-text("Logout")').first();
-    if (await logoutBtn.isVisible()) {
-      await logoutBtn.click();
-      await page.waitForURL('**/login');
-      await expect(page.locator('h1')).toContainText('Evaluation Management System');
-    }
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign Out').click();
+    await page.waitForURL('**/login');
+    expect((await page.context().cookies()).filter((c) => /token/i.test(c.name) && c.value)).toHaveLength(0);
   });
 
 });

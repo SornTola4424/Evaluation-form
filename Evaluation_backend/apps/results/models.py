@@ -17,10 +17,11 @@ class CalibrationStatus(models.TextChoices):
     COMPLETED = 'COMPLETED', 'Completed'
 
 class AppealStatus(models.TextChoices):
-    SUBMITTED = 'SUBMITTED', 'Submitted'
+    OPEN = 'OPEN', 'Open'
     UNDER_REVIEW = 'UNDER_REVIEW', 'Under Review'
     UPHELD = 'UPHELD', 'Upheld'
-    DISMISSED = 'DISMISSED', 'Dismissed'
+    REJECTED = 'REJECTED', 'Rejected'
+    WITHDRAWN = 'WITHDRAWN', 'Withdrawn'
 
 class EvaluationResult(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
@@ -134,7 +135,7 @@ class Appeal(models.Model, OracleEmptyStringCleanMixin):
     result = models.ForeignKey(EvaluationResult, on_delete=models.DO_NOTHING, db_column='result_id', related_name='appeals')
     filed_by = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, db_column='filed_by', related_name='submitted_appeals')
     reason = models.TextField()
-    status = models.CharField(max_length=20, choices=AppealStatus.choices, default=AppealStatus.SUBMITTED)
+    status = models.CharField(max_length=20, choices=AppealStatus.choices, default=AppealStatus.OPEN)
     resolution = models.TextField(null=True, blank=True)
     resolved_by = models.ForeignKey('accounts.User', on_delete=models.DO_NOTHING, null=True, blank=True, db_column='resolved_by', related_name='resolved_appeals')
     filed_at = models.DateTimeField(default=timezone.now)

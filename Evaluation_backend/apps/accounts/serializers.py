@@ -29,6 +29,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
         required=False,
     )
     teacher_name = serializers.SerializerMethodField()
+    has_team = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -38,13 +39,18 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'employee_code', 'gender', 'date_of_birth', 'phone',
             'user_type', 'status', 'language', 'timezone',
             'teacher_id', 'teacher_name',
-            'is_staff', 'is_superuser', 'roles', 'avatar_url',
+            'is_staff', 'is_superuser', 'roles', 'has_team', 'avatar_url',
             'date_joined', 'last_login'
         ]
         read_only_fields = ['id', 'username', 'email', 'is_staff', 'is_superuser', 'date_joined', 'last_login']
 
     def get_teacher_name(self, obj) -> str | None:
         return obj.teacher.get_full_name() if obj.teacher else None
+
+    def get_has_team(self, obj) -> bool:
+        """True when someone reports to this user, whatever roles the user holds."""
+        from apps.organization.models import UserOrgMembership
+        return UserOrgMembership.objects.filter(manager=obj, end_date__isnull=True).exists()
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_roles(self, obj) -> list[str]:

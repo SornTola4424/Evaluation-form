@@ -13,7 +13,7 @@ async function handleProxy(
   const searchParams = request.nextUrl.searchParams.toString();
   const targetUrl = `${BACKEND_URL}/${cleanPath}/${searchParams ? `?${searchParams}` : ""}`;
 
-  let accessToken = request.cookies.get("access_token")?.value;
+  const accessToken = request.cookies.get("access_token")?.value;
   const refreshToken = request.cookies.get("refresh_token")?.value;
 
   const reqHeaders = new Headers(request.headers);
@@ -62,7 +62,8 @@ async function handleProxy(
 
   // Create response with same body and status
   const responseData = await backendResponse.blob();
-  const clientResponse = new NextResponse(responseData, {
+  const hasBody = backendResponse.status !== 204 && backendResponse.status !== 304;
+  const clientResponse = new NextResponse(hasBody ? responseData : null, {
     status: backendResponse.status,
     statusText: backendResponse.statusText,
     headers: backendResponse.headers,

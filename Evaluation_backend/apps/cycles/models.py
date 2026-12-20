@@ -140,6 +140,15 @@ class CycleScope(models.Model):
         managed = False
         db_table = 'cycle_scopes'
 
+SURVEY_CYCLE_PREFIX = 'CYC-FORM-'
+
+def survey_cycle_code(form_id):
+    """Code of the dedicated cycle that collects a form's public-link responses."""
+    return f"{SURVEY_CYCLE_PREFIX}{form_id}"
+
+def is_survey_cycle(cycle):
+    return cycle.code.startswith(SURVEY_CYCLE_PREFIX)
+
 class CycleForm(models.Model):
     id = models.BigAutoField(primary_key=True)
     cycle = models.ForeignKey(EvaluationCycle, on_delete=models.DO_NOTHING, db_column='cycle_id', related_name='cycle_forms')

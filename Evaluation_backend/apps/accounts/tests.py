@@ -1,10 +1,9 @@
-from django.test import SimpleTestCase
+from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework import status
 from apps.accounts.models import User, Role, UserRole
 
-class AccountsAuthTestCase(SimpleTestCase):
-    databases = {'default'}
+class AccountsAuthTestCase(TestCase):
 
     def setUp(self):
         self.client = APIClient()

@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.sqlite3
+.env
 .ENV
 .next/
 out/
@@ -14,3 +15,4 @@ dist/
 .DS_Store
 Thumbs.db
 
+oracle-backup.tar.gz

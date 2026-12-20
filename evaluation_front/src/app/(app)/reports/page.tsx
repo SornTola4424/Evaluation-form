@@ -1,35 +1,26 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
-  TrendingUp,
-  AlertTriangle,
   Clock,
-  Layers,
   Award,
   Download,
   CheckCircle2,
-  Calendar,
   Loader2,
   FileSpreadsheet,
   Users,
-  ShieldCheck,
   ExternalLink,
-  ChevronRight,
   Eye,
-  Filter,
-  Search,
   MessageSquare,
-  Sparkles,
   Printer,
   X,
-  Star,
   FileText,
-  User as UserNavIcon
+  User as UserNavIcon,
 } from "lucide-react";
-import { useAuth } from "@/app/providers";
+import { useAuth, useLanguage } from "@/app/providers";
+import { relationshipLabel, statusLabel } from "@/lib/labels";
 import {
   BarChart,
   Bar,
@@ -188,11 +179,12 @@ const GRADE_COLORS: Record<string, string> = {
 };
 
 export default function ReportsAnalyticsPage() {
+  const { t } = useLanguage();
   return (
     <Suspense fallback={
       <div className="py-20 text-center text-muted-foreground">
         <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600 mb-2" />
-        <p className="text-sm">Loading reporting analytics suite...</p>
+        <p className="text-sm">{t("Loading reports...", "កំពុងទាញរបាយការណ៍...")}</p>
       </div>
     }>
       <ReportsContent />
@@ -201,6 +193,8 @@ export default function ReportsAnalyticsPage() {
 }
 
 function ReportsContent() {
+  const { t } = useLanguage();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const urlFormId = searchParams.get("form_id");
 
@@ -213,7 +207,6 @@ function ReportsContent() {
     userRoles.includes("HR_ADMIN")
   );
 
-  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"FORMS" | "CYCLES" | "GRADES">("FORMS");
   const [reportScope, setReportScope] = useState<"ALL" | "MINE">("ALL");
   const [selectedAuthorId, setSelectedAuthorId] = useState<number | "">("");
@@ -256,7 +249,6 @@ function ReportsContent() {
     scope: "ALL" | "MINE" = reportScope,
     authorId: number | "" = selectedAuthorId
   ) => {
-    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (cycleId) params.append("cycle_id", String(cycleId));
@@ -299,9 +291,7 @@ function ReportsContent() {
         }
       }
     } catch {
-      toast.error("Failed to load reporting analytics");
-    } finally {
-      setLoading(false);
+      toast.error(t("Failed to load reporting analytics", "ទាញរបាយការណ៍មិនបាន"));
     }
   };
 
@@ -314,17 +304,18 @@ function ReportsContent() {
         const data = await res.json();
         setFormReport(data);
       } else {
-        toast.error("Could not fetch detailed form analytics");
+        toast.error(t("Could not fetch detailed form analytics", "ទាញរបាយការណ៍ទម្រង់មិនបាន"));
       }
     } catch {
-      toast.error("Error fetching form report");
+      toast.error(t("Error fetching form report", "ទាញរបាយការណ៍ទម្រង់មិនបាន"));
     } finally {
       setFormDetailLoading(false);
     }
   };
 
   useEffect(() => {
-    loadSummaryData();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state is only set after the request returns
+    loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined, reportScope, selectedAuthorId);
 
     // Auto-refresh reports and analytics every 15 seconds
     const interval = setInterval(() => {
@@ -347,6 +338,7 @@ function ReportsContent() {
       clearInterval(interval);
       window.removeEventListener("focus", handleFocus);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the loaders are remade on every render
   }, [isAdmin, selectedCycleId, reportScope, selectedAuthorId, selectedFormId]);
 
   const handleToggleFormPublish = async (formId: number, currentStatus: string) => {
@@ -358,7 +350,7 @@ function ReportsContent() {
         body: JSON.stringify({ status: nextStatus }),
       });
       if (res.ok) {
-        toast.success(`Form status updated to ${nextStatus}`);
+        toast.success(t(`Form ${nextStatus === "PUBLISHED" ? "published" : "unpublished"}`, `${nextStatus === "PUBLISHED" ? "បានផ្សាយទម្រង់" : "បានឈប់ផ្សាយទម្រង់"}`));
         loadFormDetailReport(formId);
         loadSummaryData(selectedCycleId ? Number(selectedCycleId) : undefined);
       } else {
@@ -366,7 +358,7 @@ function ReportsContent() {
         toast.error(err.error || err.detail || "Failed to update form status");
       }
     } catch {
-      toast.error("Error updating form status");
+      toast.error(t("Error updating form status", "ប្តូរស្ថានភាពទម្រង់មិនបាន"));
     }
   };
 
@@ -380,34 +372,9 @@ function ReportsContent() {
     }
   };
 
-  const handleExportSnapshot = async () => {
-    try {
-      const res = await fetch("/api/proxy/v1/reports/snapshot/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cycle_id: selectedCycleId || 1,
-          report_type: "EXECUTIVE_AUDIT",
-          snapshot_data: {
-            progress,
-            grades,
-            forms: formsSummary,
-            overall_stats: overallStats,
-            generated_at: new Date().toISOString()
-          }
-        })
-      });
-      if (res.ok) {
-        toast.success("Executive snapshot saved to REPORT_SNAPSHOTS in Oracle DB");
-      }
-    } catch {
-      toast.error("Error creating report snapshot");
-    }
-  };
-
   const handleExportCSV = () => {
     if (!formReport || !formReport.submissions.length) {
-      toast.error("No submissions to export");
+      toast.error(t("No submissions to export", "គ្មានចម្លើយសម្រាប់ទាញយក"));
       return;
     }
     const headers = ["Evaluation ID", "Status", "Overall Score", "Submitted At", "Evaluator Name", "Evaluator Email", "Evaluator Type", "Relationship", "Overall Comment"];
@@ -432,7 +399,7 @@ function ReportsContent() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success("Submissions exported to CSV!");
+    toast.success(t("Submissions exported to CSV!", "បានទាញយកជា CSV"));
   };
 
   // Filtered submissions in detailed form report
@@ -445,38 +412,22 @@ function ReportsContent() {
     return formReport.submissions.filter(s => s.evaluator_type !== "EXTERNAL");
   }, [formReport, evaluatorTypeFilter]);
 
-  const chartData = grades.length
-    ? grades.map((g) => ({
-        grade: `Grade ${g.final_grade}`,
-        people: g.people,
-        color: GRADE_COLORS[g.final_grade] || "#2563eb",
-      }))
-    : [
-        { grade: "Grade A", people: 14, color: "#16a34a" },
-        { grade: "Grade B", people: 32, color: "#2563eb" },
-        { grade: "Grade C", people: 18, color: "#ca8a04" },
-        { grade: "Grade D", people: 4, color: "#ea580c" },
-        { grade: "Grade E", people: 2, color: "#dc2626" },
-      ];
+  const chartData = grades.map((g) => ({
+    grade: `${t("Grade", "និទ្ទេស")} ${g.final_grade}`,
+    people: g.people,
+    color: GRADE_COLORS[g.final_grade] || "#2563eb",
+  }));
 
-  const currentProg = progress.find((p) => p.cycle_id === selectedCycleId) || progress[0];
+  const currentProg = progress.find((p) => p.cycle_id === selectedCycleId);
 
   return (
     <div className="space-y-8 pb-16">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Reports & Response Analytics
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Oracle Analytics Engine</span>
-            </span>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("Reports", "របាយការណ៍")}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Complete executive dashboards, form responses, guest submissions, rating distributions, and individual response sheets.
+            {t("Answers to each form, progress of each review, and grades.", "ចម្លើយតាមទម្រង់ វឌ្ឍនភាពវាយតម្លៃ និងនិទ្ទេស។")}
           </p>
         </div>
 
@@ -484,123 +435,47 @@ function ReportsContent() {
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium transition-colors"
-            title="Print or Save as PDF"
+            title={t("Print or Save as PDF", "បោះពុម្ព ឬរក្សាទុកជា PDF")}
           >
             <Printer className="w-4 h-4" />
-            <span>Print Report</span>
+            <span>{t("Print", "បោះពុម្ព")}</span>
           </button>
 
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          [t("Forms", "ទម្រង់"), overallStats.total_forms || formsSummary.length || 0],
+          [t("Answers", "ចម្លើយ"), overallStats.total_submissions],
+          [t("From survey guests", "ពីភ្ញៀវស្ទង់មតិ"), overallStats.guest_submissions],
+          [t("Average score", "ពិន្ទុមធ្យម"), overallStats.average_score ?? "–"],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+            <dd className="text-2xl font-bold tabular-nums mt-1">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="flex gap-1 border-b border-border overflow-x-auto">
+        {([
+          ["FORMS", t("Answers by form", "ចម្លើយតាមទម្រង់")],
+          ["CYCLES", t("Review progress", "វឌ្ឍនភាពវាយតម្លៃ")],
+          ["GRADES", t("Grades & competencies", "និទ្ទេស និងសមត្ថភាព")],
+        ] as const).filter(([key]) => isAdmin || key === "FORMS").map(([key, label]) => (
           <button
-            onClick={handleExportSnapshot}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-sm transition-all"
-            title="Snapshot current data to Oracle DB table REPORT_SNAPSHOTS"
+            key={key}
+            onClick={() => setActiveTab(key)}
+            className={`px-3 sm:px-4 py-2.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${
+              activeTab === key
+                ? "border-blue-600 text-blue-600 dark:text-blue-400"
+                : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
+            }`}
           >
-            <Download className="w-4 h-4" />
-            <span>Save DB Snapshot</span>
+            {label}
           </button>
-        </div>
-      </div>
-
-      {/* Metric Cards Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <FileSpreadsheet className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Evaluation Forms</p>
-            <p className="text-lg font-bold text-slate-900 dark:text-white">
-              {overallStats.total_forms || formsSummary.length || 0}
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Responses</p>
-            <p className="text-lg font-bold text-slate-900 dark:text-white">
-              {overallStats.total_submissions}
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Guest / External</p>
-            <p className="text-lg font-bold text-slate-900 dark:text-white">
-              {overallStats.guest_submissions} <span className="text-xs font-normal text-slate-400">responses</span>
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Staff & Students</p>
-            <p className="text-lg font-bold text-slate-900 dark:text-white">
-              {overallStats.user_submissions} <span className="text-xs font-normal text-slate-400">responses</span>
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 flex items-center justify-center shrink-0">
-            <Award className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Average Org Score</p>
-            <p className="text-lg font-bold text-slate-900 dark:text-white">
-              {overallStats.average_score !== null ? `${overallStats.average_score} pts` : "N/A"}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs Bar */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-        <button
-          onClick={() => setActiveTab("FORMS")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === "FORMS"
-              ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>Form Submissions & Analytics</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("CYCLES")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === "CYCLES"
-              ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
-        >
-          <TrendingUp className="w-4 h-4" />
-          <span>Cycle Progress & Assignments</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("GRADES")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === "GRADES"
-              ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
-        >
-          <BarChart3 className="w-4 h-4" />
-          <span>Grade & Unit Competency Distributions</span>
-        </button>
+        ))}
       </div>
 
       {/* TAB 1: FORM SUBMISSIONS & ANALYTICS */}
@@ -608,17 +483,7 @@ function ReportsContent() {
         <div className="space-y-6">
           {/* Admin Scope & Author Control Bar */}
           {isAdmin && (
-            <div className="bg-gradient-to-r from-blue-900/10 via-indigo-900/10 to-transparent p-4 rounded-2xl border border-blue-500/20 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Admin Mode</span>
-                </span>
-                <p className="text-xs text-muted-foreground">
-                  Full administrative control and analytics access across all user accounts and authored forms.
-                </p>
-              </div>
-
+            <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
@@ -633,7 +498,7 @@ function ReportsContent() {
                       : "bg-card border border-border text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  All System Forms
+                  {t("All forms", "ទម្រង់ទាំងអស់")}
                 </button>
 
                 <button
@@ -649,12 +514,12 @@ function ReportsContent() {
                       : "bg-card border border-border text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  My Forms Only
+                  {t("My forms", "ទម្រង់របស់ខ្ញុំ")}
                 </button>
 
                 {creators.length > 0 && (
                   <div className="flex items-center gap-1.5 pl-2 border-l border-border">
-                    <label className="text-[11px] font-medium text-muted-foreground">Filter Author:</label>
+                    <label className="text-[11px] font-medium text-muted-foreground">{t("Made by:", "បង្កើតដោយ៖")}</label>
                     <select
                       value={selectedAuthorId}
                       onChange={(e) => {
@@ -665,7 +530,7 @@ function ReportsContent() {
                       }}
                       className="px-2.5 py-1 bg-card border border-border rounded-lg text-xs text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-blue-600"
                     >
-                      <option value="">All Authors ({creators.length})</option>
+                      <option value="">{t("Everyone (", "ទាំងអស់គ្នា (")}{creators.length})</option>
                       {creators.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name} ({c.username})
@@ -679,20 +544,21 @@ function ReportsContent() {
           )}
 
           {/* Form Filter Selector Bar */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
-                Select Evaluation Form:
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 w-full sm:w-auto min-w-0">
+              <label htmlFor="report-form" className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
+                {t("Form", "ទម្រង់")}
               </label>
               <select
+                id="report-form"
                 value={selectedFormId}
                 onChange={handleFormChange}
-                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 min-w-[280px]"
+                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 w-full sm:w-80"
               >
-                <option value="">Choose an evaluation form...</option>
+                <option value="">{t("Choose an evaluation form...", "ជ្រើសទម្រង់...")}</option>
                 {formsSummary.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.name} ({f.code}){f.created_by_name ? ` • by ${f.created_by_name}` : ""} — {f.total_submissions} response{f.total_submissions !== 1 ? "s" : ""}
+                    {f.name} ({f.total_submissions} {t("answers", "ចម្លើយ")})
                   </option>
                 ))}
               </select>
@@ -702,12 +568,12 @@ function ReportsContent() {
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => window.location.href = `/admin/forms`}
+                  onClick={() => router.push("/admin/forms")}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                  title="Open Form Structure in Forms Builder"
+                  
                 >
                   <Eye className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Inspect in Builder</span>
+                  <span>{t("Edit form", "កែទម្រង់")}</span>
                 </button>
 
                 {(isAdmin || formReport.form.is_mine) && (
@@ -722,7 +588,7 @@ function ReportsContent() {
                     title={formReport.form.status === "PUBLISHED" ? "Unpublish to draft" : "Publish form to accept responses"}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{formReport.form.status === "PUBLISHED" ? "Unpublish" : "Publish"}</span>
+                    <span>{formReport.form.status === "PUBLISHED" ? t("Unpublish", "ឈប់ផ្សាយ") : t("Publish", "ផ្សាយ")}</span>
                   </button>
                 )}
 
@@ -732,7 +598,7 @@ function ReportsContent() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Open Live Form</span>
+                  <span>{t("Open form", "បើកទម្រង់")}</span>
                 </button>
                 <button
                   type="button"
@@ -740,7 +606,7 @@ function ReportsContent() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Export CSV</span>
+                  <span>{t("Export CSV", "ទាញយក CSV")}</span>
                 </button>
               </div>
             )}
@@ -750,16 +616,16 @@ function ReportsContent() {
           {formDetailLoading ? (
             <div className="py-20 text-center text-slate-400">
               <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600 mb-2" />
-              <p className="text-xs">Aggregating form responses and scoring metrics...</p>
+              <p className="text-xs">{t("Loading answers...", "កំពុងទាញចម្លើយ...")}</p>
             </div>
           ) : !formReport ? (
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center text-slate-500 space-y-3">
               <FileSpreadsheet className="w-12 h-12 mx-auto text-blue-500/50" />
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Select an Evaluation Form Above
+                {t("Choose a form above", "ជ្រើសទម្រង់ខាងលើ")}
               </h3>
               <p className="text-xs max-w-md mx-auto">
-                Choose any created evaluation form to inspect its aggregated response analytics, question breakdown, and individual response sheets.
+                {t("You will see a summary of each question and every answer sheet.", "អ្នកនឹងឃើញសង្ខេបតាមសំណួរ និងសន្លឹកចម្លើយនីមួយៗ។")}
               </p>
             </div>
           ) : (
@@ -777,16 +643,16 @@ function ReportsContent() {
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400"
                           : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400"
                       }`}>
-                        {formReport.form.status}
+                        {statusLabel(formReport.form.status, t)}
                       </span>
                       {formReport.form.created_by_name && (
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-medium text-[11px] flex items-center gap-1">
                           <UserNavIcon className="w-3 h-3 text-blue-500" />
-                          <span>Author: {formReport.form.created_by_name}</span>
+                          <span>{t("Made by:", "បង្កើតដោយ៖")} {formReport.form.created_by_name}</span>
                         </span>
                       )}
                       <span className="text-xs text-slate-500 dark:text-slate-400">
-                        Type: {formReport.form.type_name}
+                        {t("Type:", "ប្រភេទ៖")} {formReport.form.type_name}
                       </span>
                     </div>
                     <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
@@ -802,27 +668,27 @@ function ReportsContent() {
                   {/* Summary Stats Pill Box */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-950 p-3.5 rounded-2xl border border-slate-200/70 dark:border-slate-800/70 text-center">
                     <div className="px-3">
-                      <p className="text-[10px] uppercase font-bold text-slate-400">Submissions</p>
+                      <p className="text-[11px] uppercase font-bold text-slate-400">{t("Answers", "ចម្លើយ")}</p>
                       <p className="text-lg font-extrabold text-slate-900 dark:text-white">
                         {formReport.summary.total_submissions}
                       </p>
                     </div>
                     <div className="px-3 border-l border-slate-200 dark:border-slate-800">
-                      <p className="text-[10px] uppercase font-bold text-slate-400">Guest Count</p>
+                      <p className="text-[11px] uppercase font-bold text-slate-400">{t("Guests", "ភ្ញៀវ")}</p>
                       <p className="text-lg font-extrabold text-purple-600 dark:text-purple-400">
                         {formReport.summary.guest_submissions}
                       </p>
                     </div>
                     <div className="px-3 border-l border-slate-200 dark:border-slate-800">
-                      <p className="text-[10px] uppercase font-bold text-slate-400">User Count</p>
+                      <p className="text-[11px] uppercase font-bold text-slate-400">{t("Users", "អ្នកប្រើ")}</p>
                       <p className="text-lg font-extrabold text-blue-600 dark:text-blue-400">
                         {formReport.summary.user_submissions}
                       </p>
                     </div>
                     <div className="px-3 border-l border-slate-200 dark:border-slate-800">
-                      <p className="text-[10px] uppercase font-bold text-slate-400">Avg Score</p>
+                      <p className="text-[11px] uppercase font-bold text-slate-400">{t("Avg Score", "ពិន្ទុមធ្យម")}</p>
                       <p className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-                        {formReport.summary.average_score !== null ? `${formReport.summary.average_score} pts` : "N/A"}
+                        {formReport.summary.average_score !== null ? formReport.summary.average_score : "N/A"}
                       </p>
                     </div>
                   </div>
@@ -835,10 +701,10 @@ function ReportsContent() {
                   <div>
                     <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                       <Users className="w-4 h-4 text-blue-600" />
-                      <span>Form Submissions Log ({filteredSubmissions.length})</span>
+                      <span>{t("Answer sheets (", "សន្លឹកចម្លើយ (")}{filteredSubmissions.length})</span>
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Click &ldquo;Inspect&rdquo; to view the complete individual response sheet for any respondent.
+                      {t("Press View to see a full answer sheet.", "ចុច មើល ដើម្បីឃើញសន្លឹកចម្លើយពេញ។")}
                     </p>
                   </div>
 
@@ -852,7 +718,7 @@ function ReportsContent() {
                           : "text-slate-600 dark:text-slate-400"
                       }`}
                     >
-                      All ({formReport.submissions.length})
+                      {t("All (", "ទាំងអស់ (")}{formReport.submissions.length})
                     </button>
                     <button
                       onClick={() => setEvaluatorTypeFilter("EXTERNAL")}
@@ -862,7 +728,7 @@ function ReportsContent() {
                           : "text-slate-600 dark:text-slate-400"
                       }`}
                     >
-                      Guests ({formReport.summary.guest_submissions})
+                      {t("Guests (", "ភ្ញៀវ (")}{formReport.summary.guest_submissions})
                     </button>
                     <button
                       onClick={() => setEvaluatorTypeFilter("STAFF")}
@@ -872,27 +738,27 @@ function ReportsContent() {
                           : "text-slate-600 dark:text-slate-400"
                       }`}
                     >
-                      Users ({formReport.summary.user_submissions})
+                      {t("Users (", "អ្នកប្រើ (")}{formReport.summary.user_submissions})
                     </button>
                   </div>
                 </div>
 
                 {filteredSubmissions.length === 0 ? (
                   <div className="py-12 text-center text-slate-400 text-xs">
-                    No submissions found matching the selected filter.
+                    {t("No submissions found matching the selected filter.", "គ្មានចម្លើយត្រូវនឹងតម្រងនេះ។")}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                          <th className="py-2.5 px-3">Submission ID</th>
-                          <th className="py-2.5 px-3">Date & Time</th>
-                          <th className="py-2.5 px-3">Evaluator</th>
-                          <th className="py-2.5 px-3">Type</th>
-                          <th className="py-2.5 px-3">Relationship</th>
-                          <th className="py-2.5 px-3">Overall Score</th>
-                          <th className="py-2.5 px-3">Actions</th>
+                          <th className="py-2.5 px-3">{t("No.", "លេខ")}</th>
+                          <th className="py-2.5 px-3">{t("Date & Time", "កាលបរិច្ឆេទ")}</th>
+                          <th className="py-2.5 px-3">{t("Evaluator", "អ្នកវាយតម្លៃ")}</th>
+                          <th className="py-2.5 px-3">{t("Type", "ប្រភេទ")}</th>
+                          <th className="py-2.5 px-3">{t("Relationship", "ទំនាក់ទំនង")}</th>
+                          <th className="py-2.5 px-3">{t("Overall Score", "ពិន្ទុសរុប")}</th>
+                          <th className="py-2.5 px-3">{t("Actions", "សកម្មភាព")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
@@ -914,22 +780,22 @@ function ReportsContent() {
                               </td>
                               <td className="py-3 px-3">
                                 {isGuest ? (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
-                                    GUEST
+                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                                    {t("Guest", "ភ្ញៀវ")}
                                   </span>
                                 ) : (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                                    USER
+                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                                    {t("User", "អ្នកប្រើ")}
                                   </span>
                                 )}
                               </td>
                               <td className="py-3 px-3 font-mono text-slate-600 dark:text-slate-400">
-                                {sub.relationship_type}
+                                {relationshipLabel(sub.relationship_type, t)}
                               </td>
                               <td className="py-3 px-3">
                                 {sub.overall_score !== null ? (
                                   <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                                    {sub.overall_score.toFixed(2)} pts
+                                    {sub.overall_score.toFixed(2)} {t("pts", "ពិន្ទុ")}
                                   </span>
                                 ) : (
                                   <span className="text-slate-400">N/A</span>
@@ -941,7 +807,7 @@ function ReportsContent() {
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/40 text-xs font-semibold transition-colors"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
-                                  <span>Inspect</span>
+                                  <span>{t("View", "មើល")}</span>
                                 </button>
                               </td>
                             </tr>
@@ -958,10 +824,10 @@ function ReportsContent() {
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                     <BarChart3 className="w-4 h-4 text-blue-600" />
-                    <span>Question-by-Question Response Analytics</span>
+                    <span>{t("Answers to each question", "ចម្លើយតាមសំណួរ")}</span>
                   </h3>
                   <span className="text-xs text-slate-400">
-                    {formReport.sections.length} Sections • {formReport.sections.reduce((acc, s) => acc + s.questions.length, 0)} Questions
+                    {formReport.sections.length} {t("Sections •", "ផ្នែក •")} {formReport.sections.reduce((acc, s) => acc + s.questions.length, 0)} {t("Questions", "សំណួរ")}
                   </span>
                 </div>
 
@@ -972,15 +838,15 @@ function ReportsContent() {
                   >
                     <div className="pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
-                          Section {sIdx + 1}
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                          {t("Section", "ផ្នែក")} {sIdx + 1}
                         </span>
                         <h4 className="text-base font-bold text-slate-900 dark:text-white">
                           {section.title} {section.title_km ? `(${section.title_km})` : ""}
                         </h4>
                       </div>
                       <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                        Weight: {section.weight}%
+                        {t("Weight:", "ទម្ងន់៖")} {section.weight}%
                       </span>
                     </div>
 
@@ -994,11 +860,11 @@ function ReportsContent() {
                             <div className="space-y-0.5 flex-1">
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-blue-600 text-xs">Q{qIdx + 1}</span>
-                                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                <span className="text-[11px] uppercase font-semibold px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                                   {q.question_type}
                                 </span>
                                 {q.is_required && (
-                                  <span className="text-[10px] font-bold text-red-500">Required</span>
+                                  <span className="text-[11px] font-bold text-red-500">{t("Required", "ចាំបាច់")}</span>
                                 )}
                               </div>
                               <p className="font-semibold text-slate-900 dark:text-white text-xs">
@@ -1012,7 +878,7 @@ function ReportsContent() {
                             {/* Average Score Badge if Rating */}
                             {q.question_type === "RATING" && (
                               <div className="text-right shrink-0">
-                                <span className="text-xs text-slate-400">Average:</span>
+                                <span className="text-xs text-slate-400">{t("Average:", "មធ្យម៖")}</span>
                                 <p className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
                                   {q.average_rating !== null ? `${q.average_rating} / 5.0` : "No ratings"}
                                 </p>
@@ -1024,7 +890,7 @@ function ReportsContent() {
                           {q.question_type === "RATING" && (
                             <div className="pt-2 border-t border-slate-200/50 dark:border-slate-800/50">
                               <div className="flex items-center gap-2 flex-wrap text-xs">
-                                <span className="text-slate-400 text-[11px]">Score Distribution:</span>
+                                <span className="text-slate-400 text-[11px]">{t("Score Distribution:", "របាយពិន្ទុ៖")}</span>
                                 {[1, 2, 3, 4, 5].map((score) => {
                                   const count = q.rating_counts[String(score)] || 0;
                                   return (
@@ -1070,7 +936,7 @@ function ReportsContent() {
                             <div className="pt-2 border-t border-slate-200/50 dark:border-slate-800/50 space-y-1.5">
                               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
                                 <MessageSquare className="w-3 h-3 text-blue-500" />
-                                <span>Respondent Comments ({q.comments.length})</span>
+                                <span>{t("Respondent Comments (", "មតិ (")}{q.comments.length})</span>
                               </p>
                               <div className="space-y-1.5">
                                 {q.comments.map((c, cIdx) => (
@@ -1079,7 +945,7 @@ function ReportsContent() {
                                     className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 text-xs text-slate-700 dark:text-slate-300 flex items-start justify-between gap-2"
                                   >
                                     <p className="italic">&ldquo;{c.comment}&rdquo;</p>
-                                    <span className="text-[10px] text-slate-400 shrink-0">
+                                    <span className="text-[11px] text-slate-400 shrink-0">
                                       — {c.evaluator_name} ({c.evaluator_type === "EXTERNAL" ? "Guest" : "User"})
                                     </span>
                                   </div>
@@ -1098,32 +964,33 @@ function ReportsContent() {
         </div>
       )}
 
-      {/* TAB 2: CYCLES PROGRESS */}
-      {activeTab === "CYCLES" && (
-        <div className="space-y-6">
+      {activeTab !== "FORMS" && (
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
             <div className="flex items-center gap-3">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Active Cycle:
+                {t("Review cycle", "វគ្គវាយតម្លៃ")}
               </label>
               <select
                 value={selectedCycleId}
                 onChange={(e) => {
                   const val = e.target.value ? Number(e.target.value) : "";
                   setSelectedCycleId(val);
-                  if (val) loadSummaryData(val);
                 }}
                 className="px-3 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white"
               >
                 {cycles.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
+                    {c.name}
                   </option>
                 ))}
               </select>
             </div>
           </div>
+      )}
 
+      {/* TAB 2: CYCLES PROGRESS */}
+      {activeTab === "CYCLES" && (
+        <div className="space-y-6">
           {currentProg && (
             <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
@@ -1132,11 +999,11 @@ function ReportsContent() {
                     {currentProg.cycle_name}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Cycle Completion: <strong>{currentProg.completion_pct}%</strong>
+                    {t("Completed:", "បានបញ្ចប់៖")} <strong>{currentProg.completion_pct}%</strong>
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-slate-400">Total Assignments:</span>
+                  <span className="text-xs text-slate-400">{t("Evaluations:", "ការវាយតម្លៃ៖")}</span>
                   <p className="text-xl font-extrabold text-blue-600">{currentProg.total_assignments}</p>
                 </div>
               </div>
@@ -1152,15 +1019,15 @@ function ReportsContent() {
               <div className="grid grid-cols-3 gap-3 pt-2 text-center text-xs">
                 <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200/50">
                   <p className="text-emerald-700 dark:text-emerald-300 font-bold text-lg">{currentProg.submitted}</p>
-                  <p className="text-slate-500">Submitted</p>
+                  <p className="text-slate-500">{t("Submitted", "បានដាក់ស្នើ")}</p>
                 </div>
                 <div className="p-3 bg-blue-50 dark:bg-blue-950/40 rounded-xl border border-blue-200/50">
                   <p className="text-blue-700 dark:text-blue-300 font-bold text-lg">{currentProg.in_progress}</p>
-                  <p className="text-slate-500">In Progress</p>
+                  <p className="text-slate-500">{t("In Progress", "កំពុងបំពេញ")}</p>
                 </div>
                 <div className="p-3 bg-amber-50 dark:bg-amber-950/40 rounded-xl border border-amber-200/50">
                   <p className="text-amber-700 dark:text-amber-300 font-bold text-lg">{currentProg.pending}</p>
-                  <p className="text-slate-500">Pending</p>
+                  <p className="text-slate-500">{t("Not started", "មិនទាន់ចាប់ផ្តើម")}</p>
                 </div>
               </div>
             </div>
@@ -1171,17 +1038,17 @@ function ReportsContent() {
             <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
               <h4 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                 <Clock className="w-4 h-4 text-red-500" />
-                <span>Overdue Assignment Alerts ({overdue.length})</span>
+                <span>{t("Late evaluations (", "ការវាយតម្លៃហួសកំណត់ (")}{overdue.length})</span>
               </h4>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                      <th className="py-2.5 px-3">Evaluator</th>
-                      <th className="py-2.5 px-3">Email</th>
-                      <th className="py-2.5 px-3">Role</th>
-                      <th className="py-2.5 px-3">Due Date</th>
-                      <th className="py-2.5 px-3">Days Overdue</th>
+                      <th className="py-2.5 px-3">{t("Evaluator", "អ្នកវាយតម្លៃ")}</th>
+                      <th className="py-2.5 px-3">{t("Email", "អ៊ីមែល")}</th>
+                      <th className="py-2.5 px-3">{t("Role", "តួនាទី")}</th>
+                      <th className="py-2.5 px-3">{t("Due Date", "ថ្ងៃកំណត់")}</th>
+                      <th className="py-2.5 px-3">{t("Days late", "ចំនួនថ្ងៃហួស")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
@@ -1189,9 +1056,9 @@ function ReportsContent() {
                       <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{item.evaluator_name}</td>
                         <td className="py-2.5 px-3 text-slate-500">{item.email}</td>
-                        <td className="py-2.5 px-3 font-mono">{item.relationship_type}</td>
+                        <td className="py-2.5 px-3 font-mono">{relationshipLabel(item.relationship_type, t)}</td>
                         <td className="py-2.5 px-3">{item.due_date}</td>
-                        <td className="py-2.5 px-3 font-bold text-red-600">{item.days_overdue} days</td>
+                        <td className="py-2.5 px-3 font-bold text-red-600">{item.days_overdue} {t("days", "ថ្ងៃ")}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1208,16 +1075,21 @@ function ReportsContent() {
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-blue-600" />
-              <span>Final Grade Band Distribution (Oracle v_grade_distribution)</span>
+              <span>{t("Grades", "និទ្ទេស")}</span>
             </h3>
+            {chartData.length === 0 ? (
+              <div className="py-16 text-center text-slate-400 text-xs">
+                {t("No grades yet for this cycle.", "មិនទាន់មាននិទ្ទេសសម្រាប់វគ្គនេះ។")}
+              </div>
+            ) : (
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                   <XAxis dataKey="grade" />
-                  <YAxis />
+                  <YAxis allowDecimals={false} />
                   <Tooltip />
-                  <Bar dataKey="people" radius={[8, 8, 0, 0]}>
+                  <Bar dataKey="people" radius={[8, 8, 0, 0]} maxBarSize={56} isAnimationActive={false}>
                     {chartData.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
@@ -1225,26 +1097,27 @@ function ReportsContent() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            )}
           </div>
 
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
               <Award className="w-4 h-4 text-emerald-600" />
-              <span>Department Competency Scores (Oracle v_unit_competency_avg)</span>
+              <span>{t("Competency scores by department", "ពិន្ទុសមត្ថភាពតាមនាយកដ្ឋាន")}</span>
             </h3>
             {competencies.length === 0 ? (
               <div className="py-16 text-center text-slate-400 text-xs">
-                No departmental competency averages calculated for this period.
+                {t("No scores yet for this cycle.", "មិនទាន់មានពិន្ទុសម្រាប់វគ្គនេះ។")}
               </div>
             ) : (
               <div className="overflow-x-auto max-h-64 overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                      <th className="py-2 px-2">Department</th>
-                      <th className="py-2 px-2">Competency</th>
-                      <th className="py-2 px-2">Avg Score</th>
-                      <th className="py-2 px-2">Evaluated</th>
+                      <th className="py-2 px-2">{t("Department", "នាយកដ្ឋាន")}</th>
+                      <th className="py-2 px-2">{t("Competency", "សមត្ថភាព")}</th>
+                      <th className="py-2 px-2">{t("Avg Score", "ពិន្ទុមធ្យម")}</th>
+                      <th className="py-2 px-2">{t("People", "ចំនួនមនុស្ស")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
@@ -1253,7 +1126,7 @@ function ReportsContent() {
                         <td className="py-2 px-2 text-slate-900 dark:text-white font-semibold">{c.org_unit_name}</td>
                         <td className="py-2 px-2">{c.competency_name}</td>
                         <td className="py-2 px-2 font-bold text-emerald-600">{Number(c.avg_score).toFixed(2)}</td>
-                        <td className="py-2 px-2 text-slate-500">{c.people} staff</td>
+                        <td className="py-2 px-2 text-slate-500">{c.people} {t("staff", "នាក់")}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1276,10 +1149,10 @@ function ReportsContent() {
                 </div>
                 <div>
                   <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    Individual Response Sheet #{inspectSubmission.id}
+                    {t("Answer sheet #", "សន្លឹកចម្លើយ #")}{inspectSubmission.id}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Evaluator: {inspectSubmission.evaluator_name} ({inspectSubmission.evaluator_type === "EXTERNAL" ? "Guest Respondent" : "Staff User"})
+                    {t("Evaluator:", "អ្នកវាយតម្លៃ៖")} {inspectSubmission.evaluator_name} ({inspectSubmission.evaluator_type === "EXTERNAL" ? "Guest Respondent" : "Staff User"})
                   </p>
                 </div>
               </div>
@@ -1295,21 +1168,21 @@ function ReportsContent() {
             {/* Submission Info Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
               <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Status</span>
-                <span className="font-bold text-emerald-600">{inspectSubmission.status}</span>
+                <span className="text-slate-400 block text-[11px] uppercase font-bold">{t("Status", "ស្ថានភាព")}</span>
+                <span className="font-bold text-emerald-600">{statusLabel(inspectSubmission.status, t)}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Computed Score</span>
+                <span className="text-slate-400 block text-[11px] uppercase font-bold">{t("Score", "ពិន្ទុ")}</span>
                 <span className="font-bold text-blue-600">
                   {inspectSubmission.overall_score !== null ? `${inspectSubmission.overall_score.toFixed(2)} pts` : "N/A"}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Relationship</span>
-                <span className="font-mono">{inspectSubmission.relationship_type}</span>
+                <span className="text-slate-400 block text-[11px] uppercase font-bold">{t("Relationship", "ទំនាក់ទំនង")}</span>
+                <span className="font-mono">{relationshipLabel(inspectSubmission.relationship_type, t)}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Submission Date</span>
+                <span className="text-slate-400 block text-[11px] uppercase font-bold">{t("Submission Date", "ថ្ងៃដាក់ស្នើ")}</span>
                 <span>{inspectSubmission.submitted_at ? new Date(inspectSubmission.submitted_at).toLocaleDateString() : "N/A"}</span>
               </div>
             </div>
@@ -1318,26 +1191,26 @@ function ReportsContent() {
             {(inspectSubmission.strengths || inspectSubmission.improvements || inspectSubmission.overall_comment) && (
               <div className="space-y-3 pt-2">
                 <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                  Qualitative Summary Feedback
+                  {t("Comments", "មតិ")}
                 </h4>
 
                 {inspectSubmission.strengths && (
                   <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/40 text-xs">
-                    <span className="font-bold text-emerald-700 dark:text-emerald-300 block mb-0.5">Strengths:</span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300 block mb-0.5">{t("Strengths:", "ចំណុចខ្លាំង៖")}</span>
                     <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line">{inspectSubmission.strengths}</p>
                   </div>
                 )}
 
                 {inspectSubmission.improvements && (
                   <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/40 text-xs">
-                    <span className="font-bold text-amber-700 dark:text-amber-300 block mb-0.5">Areas for Growth:</span>
+                    <span className="font-bold text-amber-700 dark:text-amber-300 block mb-0.5">{t("Areas for Growth:", "ចំណុចត្រូវកែលម្អ៖")}</span>
                     <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line">{inspectSubmission.improvements}</p>
                   </div>
                 )}
 
                 {inspectSubmission.overall_comment && (
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
-                    <span className="font-bold text-slate-700 dark:text-slate-300 block mb-0.5">Overall Comments:</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300 block mb-0.5">{t("Overall Comments:", "មតិរួម៖")}</span>
                     <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line">{inspectSubmission.overall_comment}</p>
                   </div>
                 )}
@@ -1347,7 +1220,7 @@ function ReportsContent() {
             {/* Answers Breakdown */}
             <div className="space-y-3 pt-2">
               <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center justify-between">
-                <span>Submitted Answers ({inspectSubmission.answers?.length || 0})</span>
+                <span>{t("Answers (", "ចម្លើយ (")}{inspectSubmission.answers?.length || 0})</span>
               </h4>
 
               <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
@@ -1362,15 +1235,15 @@ function ReportsContent() {
                     <div className="flex items-center gap-2 flex-wrap">
                       {ans.is_not_applicable ? (
                         <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 text-[11px] font-bold">
-                          Marked N/A
+                          {t("Marked N/A", "មិនពាក់ព័ន្ធ")}
                         </span>
                       ) : ans.rating_value !== null ? (
                         <span className="px-2.5 py-0.5 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-xs">
-                          Rating: {ans.rating_value} ★
+                          {t("Rating:", "ពិន្ទុ៖")} {ans.rating_value} ★
                         </span>
                       ) : ans.option_label ? (
                         <span className="px-2.5 py-0.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 font-bold text-xs">
-                          Selected: {ans.option_label}
+                          {t("Selected:", "បានជ្រើស៖")} {ans.option_label}
                         </span>
                       ) : ans.bool_value !== undefined && ans.bool_value !== null ? (
                         <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold ${
@@ -1380,16 +1253,16 @@ function ReportsContent() {
                         </span>
                       ) : ans.number_value !== null ? (
                         <span className="px-2.5 py-0.5 rounded-lg bg-slate-200 text-slate-800 font-bold text-xs">
-                          Value: {ans.number_value}
+                          {t("Value:", "តម្លៃ៖")} {ans.number_value}
                         </span>
                       ) : ans.date_value ? (
                         <span className="px-2.5 py-0.5 rounded-lg bg-slate-200 text-slate-800 font-mono text-xs">
-                          Date: {ans.date_value}
+                          {t("Date:", "កាលបរិច្ឆេទ៖")} {ans.date_value}
                         </span>
                       ) : ans.text_value ? (
                         <p className="italic text-slate-700 dark:text-slate-300">&ldquo;{ans.text_value}&rdquo;</p>
                       ) : (
-                        <span className="text-slate-400 italic">No answer provided</span>
+                        <span className="text-slate-400 italic">{t("No answer provided", "គ្មានចម្លើយ")}</span>
                       )}
 
                       {ans.comment_text && (
@@ -1409,7 +1282,7 @@ function ReportsContent() {
                 onClick={() => setInspectSubmission(null)}
                 className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs transition-colors"
               >
-                Close Inspector
+                {t("Close", "បិទ")}
               </button>
             </div>
           </div>

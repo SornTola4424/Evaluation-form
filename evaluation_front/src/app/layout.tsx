@@ -4,8 +4,8 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "Evaluation Management System | Oracle Database Free",
-  description: "Enterprise Performance Review, 360 Feedback, and Course Evaluation System",
+  title: "Evaluation System",
+  description: "Performance reviews from every side, and surveys",
 };
 
 export default function RootLayout({

@@ -1,26 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   SlidersHorizontal,
   Search,
-  Filter,
-  User,
-  Building,
-  CheckCircle2,
   AlertCircle,
-  HelpCircle,
-  ArrowUpDown,
-  History,
-  TrendingUp,
   Save,
   Loader2,
-  Sparkles,
-  ChevronRight
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -30,6 +19,8 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { useLanguage } from "@/app/providers";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { isSurveyCode } from "@/lib/labels";
 
 interface CalibrationResultItem {
   id: number;
@@ -49,6 +40,7 @@ interface CalibrationResultItem {
   status: string;
   latest_adjustment_reason: string | null;
   latest_adjusted_by: string | null;
+  appeal_reason: string | null;
 }
 
 interface CalibrationSessionItem {
@@ -76,9 +68,14 @@ interface CalibrationData {
 
 export default function CalibrationBoardPage() {
   const queryClient = useQueryClient();
-  const { locale, t } = useLanguage();
+  const { t } = useLanguage();
 
+  // The Review Cycles page links here with the cycle to look at
   const [selectedCycleId, setSelectedCycleId] = useState<string>("");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only known in the browser
+    setSelectedCycleId(new URLSearchParams(window.location.search).get("cycle") || "");
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGrade, setSelectedGrade] = useState("ALL");
 
@@ -123,7 +120,7 @@ export default function CalibrationBoardPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["calibration-results"] });
-      toast.success("Calibration score applied successfully! / បានកែសម្រួលពិន្ទុដោយជោគជ័យ!");
+      toast.success(t("Calibration score applied successfully!", "បានកែសម្រួលពិន្ទុដោយជោគជ័យ!"));
       setActiveItem(null);
       setReason("");
     },
@@ -138,9 +135,34 @@ export default function CalibrationBoardPage() {
     setReason("");
   };
 
-  const results = data?.results || [];
-  const cycles = data?.cycles || [];
-  const sessions = data?.sessions || [];
+  const decide = useMutation({
+    mutationFn: async ({ path, body }: { path: string; body: object }) => {
+      const res = await fetch(`/api/proxy/v1/results/${path}/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || payload.detail || "Request failed");
+      return payload as { message: string };
+    },
+    onSuccess: (payload) => {
+      queryClient.invalidateQueries({ queryKey: ["calibration-results"] });
+      toast.success(payload.message);
+      setActiveItem(null);
+      setReason("");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  // A published score is final unless the employee has appealed it
+  // and there is nothing to adjust until enough people have answered
+  const canAdjust = (item: CalibrationResultItem) => item.status !== "PUBLISHED" && item.final_score !== null;
+
+  // Survey answers are not part of a review; they are on the Reports page
+  const cycles = (data?.cycles || []).filter((c) => !isSurveyCode(c.code));
+  const reviewIds = new Set(cycles.map((c) => c.id));
+  const results = (data?.results || []).filter((r) => reviewIds.has(r.cycle_id));
 
   // Filter results
   const filteredResults = results.filter((item) => {
@@ -154,15 +176,10 @@ export default function CalibrationBoardPage() {
     return matchesSearch && matchesGrade;
   });
 
-  // Metric aggregates
-  const totalEmployees = results.length;
-  const avgScore =
-    totalEmployees > 0
-      ? (
-          results.reduce((acc, curr) => acc + Number(curr.final_score || 0), 0) /
-          totalEmployees
-        ).toFixed(2)
-      : "0.00";
+  const scores = results.flatMap((r) => (r.final_score === null ? [] : [Number(r.final_score)]));
+  const avgScore = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : "–";
+  const waitingCount = results.filter((r) => r.status === "CALCULATED" || r.status === "CALIBRATED").length;
+  const appealCount = results.filter((r) => r.status === "DISPUTED").length;
 
   const gradeCounts: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, E: 0 };
   results.forEach((r) => {
@@ -173,30 +190,26 @@ export default function CalibrationBoardPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <SlidersHorizontal className="h-7 w-7 text-blue-600 dark:text-blue-400" />
-            {t("Calibration Board", "ក្រុមប្រឹក្សាកែតម្រូវពិន្ទុ")}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {t("Scores & Appeals", "ពិន្ទុ និងការប្តឹងតវ៉ា")}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
-              "Review and normalize evaluation score distributions across organizational units.",
-              "ពិនិត្យ និងកែសម្រួលការបែងចែកពិន្ទុវាយតម្លៃឱ្យមានតុល្យភាពទូទាំងអង្គភាព។"
+              "Adjust a score with a reason, approve it, or decide an appeal.",
+              "កែពិន្ទុដោយមានមូលហេតុ អនុម័ត ឬសម្រេចលើការប្តឹងតវ៉ា។"
             )}
           </p>
         </div>
-
-        {/* Cycle Selector */}
-        <div className="flex items-center gap-3">
-          <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cycle:</label>
+        <div>
           <select
             value={selectedCycleId}
             onChange={(e) => setSelectedCycleId(e.target.value)}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+            aria-label={t("Cycle", "វដ្ត")}
+            className="w-full md:w-72 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
-            <option value="">All Active Cycles</option>
+            <option value="">{t("All review cycles", "គ្រប់វដ្តវាយតម្លៃ")}</option>
             {cycles.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.code})
@@ -206,46 +219,26 @@ export default function CalibrationBoardPage() {
         </div>
       </div>
 
-      {/* METRICS ROW */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {/* Total Employees */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Evaluatees</span>
-          <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">{totalEmployees}</p>
-        </div>
-
-        {/* Average Score */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cycle Mean Score</span>
-          <p className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
-            {avgScore} <span className="text-xs font-normal text-slate-400">/ 5.00</span>
-          </p>
-        </div>
-
-        {/* Sessions Active */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Calibration Committee</span>
-          <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
-            {sessions.length || 1} <span className="text-xs font-normal text-slate-400">Sessions</span>
-          </p>
-        </div>
-
-        {/* Grade Distribution */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm flex items-center justify-between">
-          <div>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Grade Mix</span>
-            <div className="flex items-center gap-1.5 mt-2">
-              <span className="text-xs px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold dark:bg-emerald-950 dark:text-emerald-300">
-                A: {gradeCounts.A}
-              </span>
-              <span className="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold dark:bg-blue-950 dark:text-blue-300">
-                B: {gradeCounts.B}
-              </span>
-              <span className="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold dark:bg-amber-950 dark:text-amber-300">
-                C: {gradeCounts.C}
-              </span>
-            </div>
+        {[
+          [t("Waiting for approval", "រង់ចាំអនុម័ត"), waitingCount],
+          [t("Open appeals", "ការប្តឹងតវ៉ា"), appealCount],
+          [t("Average score", "ពិន្ទុមធ្យម"), avgScore],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
+            <p className="text-2xl font-bold tabular-nums mt-1">{value}</p>
           </div>
+        ))}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t("Grades", "និទ្ទេស")}</p>
+          <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+            {Object.entries(gradeCounts).map(([grade, count]) => (
+              <span key={grade} className={count ? "" : "text-slate-400"}>
+                <strong>{grade}</strong> {count}
+              </span>
+            ))}
+          </p>
         </div>
       </div>
 
@@ -257,7 +250,7 @@ export default function CalibrationBoardPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by employee name, ID, or department..."
+            placeholder={t("Search by employee name, ID, or department...", "ស្វែងរកឈ្មោះ លេខកូដ ឬនាយកដ្ឋាន...")}
             className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
           />
         </div>
@@ -291,123 +284,91 @@ export default function CalibrationBoardPage() {
         ) : error ? (
           <div className="p-8 text-center text-rose-500">
             <AlertCircle className="mx-auto h-8 w-8 mb-2" />
-            <p className="font-semibold">Error loading calibration table</p>
+            <p className="font-semibold">{t("Error loading calibration table", "ទាញពិន្ទុមិនបាន")}</p>
             <p className="text-xs text-slate-400">{(error as Error).message}</p>
           </div>
         ) : filteredResults.length === 0 ? (
           <div className="p-12 text-center text-slate-400">
             <SlidersHorizontal className="mx-auto h-10 w-10 mb-2 opacity-40" />
-            <p className="font-semibold text-slate-700 dark:text-slate-300">No matching evaluation records found</p>
-            <p className="text-xs text-slate-400">Try adjusting your filters or selecting a different cycle.</p>
+            <p className="font-semibold text-slate-700 dark:text-slate-300">{t("No results match", "គ្មានលទ្ធផលត្រូវគ្នា")}</p>
+            <p className="text-xs text-slate-400">{t("Try adjusting your filters or selecting a different cycle.", "សូមប្តូរតម្រង ឬជ្រើសវដ្តផ្សេង។")}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
               <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="px-5 py-3.5 font-bold">Employee</th>
-                  <th className="px-5 py-3.5 font-bold">Department / Position</th>
-                  <th className="px-5 py-3.5 font-bold text-center">Calculated</th>
-                  <th className="px-5 py-3.5 font-bold text-center">Calibrated</th>
-                  <th className="px-5 py-3.5 font-bold text-center">Final Score</th>
-                  <th className="px-5 py-3.5 font-bold text-center">Grade</th>
-                  <th className="px-5 py-3.5 font-bold">Latest Adjustment / Reason</th>
-                  <th className="px-5 py-3.5 font-bold text-right">Action</th>
+                  <th className="px-4 py-3.5 font-semibold">{t("Employee", "បុគ្គលិក")}</th>
+                  <th className="px-4 py-3.5 font-semibold">{t("Cycle", "វដ្ត")}</th>
+                  <th className="px-4 py-3.5 font-semibold">{t("Score", "ពិន្ទុ")}</th>
+                  <th className="px-4 py-3.5 font-semibold">{t("Status", "ស្ថានភាព")}</th>
+                  <th className="px-4 py-3.5 font-semibold text-right">{t("Action", "សកម្មភាព")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredResults.map((item) => {
-                  const hasAdjustment = Boolean(item.calibrated_score);
-                  const colorHex = item.grade_color_hex || "#16a34a";
-
-                  return (
-                    <tr
-                      key={item.id}
-                      onClick={() => handleOpenAdjust(item)}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer group"
-                    >
-                      {/* Employee */}
-                      <td className="px-5 py-4">
-                        <div className="font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                          {item.evaluatee_name}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          {item.employee_id || "EMP-N/A"}
-                        </div>
-                      </td>
-
-                      {/* Department / Position */}
-                      <td className="px-5 py-4">
-                        <div className="font-medium text-slate-800 dark:text-slate-200">
-                          {item.org_unit_name || "Engineering"}
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          {item.position_title || "Staff"}
-                        </div>
-                      </td>
-
-                      {/* Calculated */}
-                      <td className="px-5 py-4 text-center font-semibold text-slate-600 dark:text-slate-400">
-                        {item.calculated_score !== null ? Number(item.calculated_score).toFixed(2) : "—"}
-                      </td>
-
-                      {/* Calibrated */}
-                      <td className="px-5 py-4 text-center">
-                        {item.calibrated_score !== null ? (
-                          <span className="font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-md">
-                            {Number(item.calibrated_score).toFixed(2)}
+                {filteredResults.map((item) => (
+                  <tr key={item.id} className="align-top">
+                    <td className="px-4 py-4">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">{item.evaluatee_name}</p>
+                      <p className="text-slate-500 dark:text-slate-400">{item.org_unit_name || "–"}</p>
+                    </td>
+                    <td className="px-4 py-4">{item.cycle_name}</td>
+                    <td className="px-4 py-4">
+                      {item.final_score === null ? (
+                        <span className="text-slate-500">{t("Not enough answers yet", "ចម្លើយមិនទាន់គ្រប់")}</span>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                            {Number(item.final_score).toFixed(2)}
                           </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      {/* Final Score */}
-                      <td className="px-5 py-4 text-center font-extrabold text-sm text-slate-900 dark:text-slate-100">
-                        {item.final_score !== null ? Number(item.final_score).toFixed(2) : "—"}
-                      </td>
-
-                      {/* Grade */}
-                      <td className="px-5 py-4 text-center">
-                        <span
-                          className="inline-block px-2.5 py-0.5 rounded-md text-white font-black text-xs shadow-xs"
-                          style={{ backgroundColor: colorHex }}
-                        >
-                          {item.final_grade || "—"}
-                        </span>
-                      </td>
-
-                      {/* Latest Adjustment Reason */}
-                      <td className="px-5 py-4 max-w-xs">
-                        {item.latest_adjustment_reason ? (
-                          <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate" title={item.latest_adjustment_reason}>
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">
-                              {item.latest_adjusted_by || "HR"}:{" "}
-                            </span>
-                            {item.latest_adjustment_reason}
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">No adjustments</span>
-                        )}
-                      </td>
-
-                      {/* Action */}
-                      <td className="px-5 py-4 text-right">
+                          <span
+                            className="px-2 py-0.5 rounded-md text-white font-bold"
+                            style={{ backgroundColor: item.grade_color_hex || "#475569" }}
+                          >
+                            {item.final_grade || "–"}
+                          </span>
+                        </div>
+                      )}
+                      {item.calibrated_score !== null && (
+                        <p className="mt-1 max-w-[220px] text-slate-500 dark:text-slate-400">
+                          {t("was", "ពីមុន")} {Number(item.calculated_score).toFixed(2)}
+                          {item.latest_adjustment_reason && ` · ${item.latest_adjusted_by || "HR"}: ${item.latest_adjustment_reason}`}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-4">
+                      <StatusBadge status={item.status} />
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenAdjust(item);
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs"
+                          disabled={!canAdjust(item)}
+                          title={canAdjust(item) ? undefined : t("A published score changes only after an appeal", "ពិន្ទុដែលបានប្រកាស អាចកែបានតែក្រោយការប្តឹងតវ៉ា")}
+                          onClick={() => handleOpenAdjust(item)}
+                          className={`px-3 py-2 rounded-lg font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                            item.status === "DISPUTED"
+                              ? "bg-blue-600 hover:bg-blue-700 text-white"
+                              : "border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          }`}
                         >
-                          <span>Adjust</span>
-                          <ChevronRight className="h-3 w-3" />
+                          {item.status === "DISPUTED" ? t("Decide Appeal", "សម្រេចការប្តឹង") : t("Adjust", "កែពិន្ទុ")}
                         </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        {(item.status === "CALCULATED" || item.status === "CALIBRATED") && (
+                          <button
+                            type="button"
+                            disabled={decide.isPending}
+                            title={t("For employees without a manager, or when the manager is away", "សម្រាប់បុគ្គលិកគ្មានអ្នកគ្រប់គ្រង ឬអ្នកគ្រប់គ្រងអវត្តមាន")}
+                            onClick={() => decide.mutate({ path: `${item.id}/approve`, body: { comment: "Approved by HR" } })}
+                            className="px-3 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white font-semibold disabled:opacity-50"
+                          >
+                            {t("Approve", "អនុម័ត")}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -422,8 +383,8 @@ export default function CalibrationBoardPage() {
               <DialogTitle>{t("Adjust Score", "កែសម្រួលពិន្ទុវាយតម្លៃ")}</DialogTitle>
               <DialogDescription>
                 {t(
-                  "Calibrate employee score through Oracle PKG_EVALUATION.apply_calibration procedure.",
-                  "កែសម្រួលពិន្ទុបុគ្គលិកតាមរយៈ Oracle PKG_EVALUATION.apply_calibration procedure។"
+                  "The reason is kept with the score.",
+                  "មូលហេតុនឹងត្រូវរក្សាទុកជាមួយពិន្ទុ។"
                 )}
               </DialogDescription>
             </DialogHeader>
@@ -436,22 +397,35 @@ export default function CalibrationBoardPage() {
                     {activeItem.evaluatee_name}
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {activeItem.org_unit_name || "Engineering"} • {activeItem.position_title}
+                    {[activeItem.org_unit_name, activeItem.position_title].filter(Boolean).join(" · ")}
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-slate-400 block font-medium">Calculated:</span>
+                  <span className="text-xs text-slate-400 block font-medium">{t("Calculated:", "ពិន្ទុគណនា៖")}</span>
                   <span className="text-base font-extrabold text-slate-800 dark:text-slate-200">
                     {Number(activeItem.calculated_score || 0).toFixed(2)}
                   </span>
                 </div>
               </div>
 
+              {activeItem.appeal_reason && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
+                  <strong className="block">{t("The employee's appeal", "ការប្តឹងតវ៉ារបស់បុគ្គលិក")}</strong>
+                  <p className="whitespace-pre-line">{activeItem.appeal_reason}</p>
+                  <p className="mt-1 opacity-80">
+                    {t(
+                      "Save a new score to accept it, or reject it and keep the published score. The employee sees the reason you write below.",
+                      "រក្សាទុកពិន្ទុថ្មីដើម្បីយល់ព្រម ឬបដិសេធដើម្បីរក្សាពិន្ទុដដែល។ បុគ្គលិកនឹងឃើញមូលហេតុដែលអ្នកសរសេរ។"
+                    )}
+                  </p>
+                </div>
+              )}
+
               {/* Score Slider / Number Input */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    New Calibrated Score (1.00 - 5.00):
+                    {t("New score", "ពិន្ទុថ្មី")}
                   </label>
                   <span className="text-lg font-black text-blue-600 dark:text-blue-400 font-mono">
                     {newScore.toFixed(2)}
@@ -481,27 +455,17 @@ export default function CalibrationBoardPage() {
               <div className="space-y-1.5 pt-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {t("Mandatory Calibration Reason (required): *", "មូលហេតុកែសម្រួលពិន្ទុ (ចាំបាច់): *")}
+                    {t("Reason (at least 5 characters)", "មូលហេតុ (យ៉ាងតិច ៥ តួអក្សរ)")}
                   </label>
-                  <span className={`text-[11px] font-semibold ${
-                    reason.trim().length >= 5 ? "text-emerald-600" : "text-rose-500"
-                  }`}>
-                    {reason.trim().length} / 5 min chars
-                  </span>
                 </div>
 
                 <textarea
                   rows={3}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Provide substantive justification for score calibration (e.g. cross-team peer normalization, exceptional strategic impact)..."
+                  placeholder={t("Why should this score change?", "ហេតុអ្វីត្រូវកែពិន្ទុនេះ?")}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                {reason.trim().length < 5 && (
-                  <p className="text-[11px] text-rose-500 font-medium">
-                    * Oracle stored procedure rejects calibration adjustments without a mandatory reason.
-                  </p>
-                )}
               </div>
             </div>
 
@@ -511,8 +475,21 @@ export default function CalibrationBoardPage() {
                 onClick={() => setActiveItem(null)}
                 className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
-                Cancel
+                {t("Cancel", "បោះបង់")}
               </button>
+              {activeItem.status === "DISPUTED" && (
+                <button
+                  type="button"
+                  disabled={reason.trim().length < 10 || decide.isPending}
+                  title={t("Needs a reason of at least 10 characters", "ត្រូវមានហេតុផលយ៉ាងតិច 10 តួអក្សរ")}
+                  onClick={() =>
+                    decide.mutate({ path: `${activeItem.id}/appeal/reject`, body: { reason: reason.trim() } })
+                  }
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {t("Reject Appeal", "បដិសេធការតវ៉ា")}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={reason.trim().length < 5 || adjustMutation.isPending}
@@ -528,12 +505,12 @@ export default function CalibrationBoardPage() {
                 {adjustMutation.isPending ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Applying...
+                    {t("Applying...", "កំពុងរក្សាទុក...")}
                   </>
                 ) : (
                   <>
                     <Save className="h-3.5 w-3.5" />
-                    Save Adjusted Score
+                    {t("Save Adjusted Score", "រក្សាទុកពិន្ទុថ្មី")}
                   </>
                 )}
               </button>

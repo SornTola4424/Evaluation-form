@@ -1,26 +1,22 @@
 "use client";
 
 import React, { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  UserCog,
   UserPlus,
   Search,
-  Shield,
   LockOpen,
   Lock,
   CheckCircle2,
   XCircle,
   Edit3,
-  Users,
-  Building2,
   X,
   Loader2,
-  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth, useLanguage } from "@/app/providers";
+import { roleLabel } from "@/lib/labels";
 import { UserAvatar } from "@/components/ui/avatar";
 
 interface AdminUser {
@@ -103,6 +99,8 @@ const emptyForm: UserFormState = {
   manager_id: "",
 };
 
+const PAGE_SIZE = 15;
+
 export default function AdminUsersPage() {
   const { user: currentUser } = useAuth();
   const { t } = useLanguage();
@@ -111,13 +109,15 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [roleFilter, setRoleFilter] = useState("ALL");
+  const [showGuests, setShowGuests] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [form, setForm] = useState<UserFormState>(emptyForm);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
 
-  const { data: users = [], isLoading, refetch, isFetching } = useQuery<AdminUser[]>({
+  const { data: users = [], isLoading } = useQuery<AdminUser[]>({
     queryKey: ["admin-users", search, statusFilter, roleFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -128,6 +128,7 @@ export default function AdminUsersPage() {
       if (!res.ok) throw new Error("Failed to load users");
       return res.json();
     },
+    placeholderData: keepPreviousData,
   });
 
   const { data: meta } = useQuery<MetaData>({
@@ -288,6 +289,8 @@ export default function AdminUsersPage() {
     }));
   };
 
+  const roleName = (code: string) => roleLabel(code, t);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser && (!form.username.trim() || !form.email.trim() || form.password.length < 6)) {
@@ -297,95 +300,34 @@ export default function AdminUsersPage() {
     saveMutation.mutate(form);
   };
 
-  const totalCount = users.length;
-  const activeCount = users.filter((u) => u.is_active && u.status === "ACTIVE").length;
-  const lockedOrInactiveCount = users.filter((u) => u.is_locked || !u.is_active || u.status !== "ACTIVE").length;
-  const adminCount = users.filter((u) => u.is_superuser || u.roles.includes("SUPER_ADMIN") || u.roles.includes("HR_ADMIN")).length;
+  // People who answered a public survey get a guest record; they are not staff to manage
+  const people = users.filter((u) => showGuests || u.user_type !== "EXTERNAL");
+  const pageCount = Math.max(1, Math.ceil(people.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const shown = people.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
-            <UserCog className="h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-            {t("User Management", "ការគ្រប់គ្រងអ្នកប្រើប្រាស់")}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {t("Users", "អ្នកប្រើប្រាស់")}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
-              "Create, edit, lock/unlock accounts, assign RBAC roles, and configure department memberships.",
-              "បង្កើត កែប្រែ ដោះសោគណនី កំណត់តួនាទី និងគ្រប់គ្រងនាយកដ្ឋានរបស់អ្នកប្រើប្រាស់។"
+              "A department is needed to take part in reviews, and a manager to be reviewed by one.",
+              "ត្រូវមាននាយកដ្ឋានដើម្បីចូលរួមវាយតម្លៃ និងអ្នកគ្រប់គ្រងដើម្បីទទួលការវាយតម្លៃពីគាត់។"
             )}
           </p>
         </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
-            {t("Refresh", "ផ្ទុកឡើងវិញ")}
-          </button>
+        <div>
           <button
             onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-colors"
           >
             <UserPlus className="w-4 h-4" />
             {t("Add User", "បន្ថែមអ្នកប្រើប្រាស់")}
           </button>
-        </div>
-      </div>
-
-      {/* 4 KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("Total Users", "អ្នកប្រើប្រាស់សរុប")}
-            </span>
-            <span className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-              <Users className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{totalCount}</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("Active Accounts", "គណនីសកម្ម")}
-            </span>
-            <span className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{activeCount}</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("Locked / Inactive", "ជាប់សោ / អសកម្ម")}
-            </span>
-            <span className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
-              <Lock className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{lockedOrInactiveCount}</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("Admins & HR", "អ្នកគ្រប់គ្រងប្រព័ន្ធ")}
-            </span>
-            <span className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-              <Shield className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{adminCount}</p>
         </div>
       </div>
 
@@ -397,23 +339,30 @@ export default function AdminUsersPage() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder={t("Search name, username, email, or employee code...", "ស្វែងរកឈ្មោះ អ៊ីមែល ឬលេខកូដបុគ្គលិក...")}
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none"
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <input type="checkbox" checked={showGuests} onChange={(e) => setShowGuests(e.target.checked)} />
+              {t("Survey guests", "ភ្ញៀវស្ទង់មតិ")}
+            </label>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 outline-none"
             >
               <option value="ALL">{t("All Statuses", "គ្រប់ស្ថានភាព")}</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
-              <option value="SUSPENDED">SUSPENDED</option>
-              <option value="TERMINATED">TERMINATED</option>
+              <option value="ACTIVE">{t("Active", "សកម្ម")}</option>
+              <option value="INACTIVE">{t("Inactive", "អសកម្ម")}</option>
+              <option value="SUSPENDED">{t("Suspended", "ផ្អាក")}</option>
+              <option value="TERMINATED">{t("Terminated", "ឈប់ធ្វើការ")}</option>
             </select>
 
             <select
@@ -424,7 +373,7 @@ export default function AdminUsersPage() {
               <option value="ALL">{t("All Roles", "គ្រប់តួនាទី")}</option>
               {(meta?.roles || []).map((r) => (
                 <option key={r.id} value={r.code}>
-                  {r.code}
+                  {roleName(r.code)}
                 </option>
               ))}
             </select>
@@ -446,18 +395,18 @@ export default function AdminUsersPage() {
               {isLoading ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-slate-500 dark:text-slate-400">
-                    <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
+                    <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
                     {t("Loading users...", "កំពុងផ្ទុកបញ្ជីអ្នកប្រើប្រាស់...")}
                   </td>
                 </tr>
-              ) : users.length === 0 ? (
+              ) : shown.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     {t("No users match your filters.", "រកមិនឃើញអ្នកប្រើប្រាស់ទេ។")}
                   </td>
                 </tr>
               ) : (
-                users.map((u) => {
+                shown.map((u) => {
                   const isSelf = currentUser?.id === u.id;
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
@@ -476,7 +425,7 @@ export default function AdminUsersPage() {
                               )}
                             </div>
                             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                              @{u.username} • {u.email}
+                              {u.username} · {u.email}
                             </p>
                           </div>
                         </div>
@@ -485,12 +434,11 @@ export default function AdminUsersPage() {
                       <td className="py-3.5 px-4">
                         <div className="text-xs space-y-0.5">
                           <p className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1">
-                            <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                            {u.org_unit_name || t("Unassigned", "មិនទាន់កំណត់")}
+                            {u.org_unit_name || <span className="text-amber-700 dark:text-amber-400">{t("No department", "គ្មាននាយកដ្ឋាន")}</span>}
                           </p>
                           <p className="text-slate-500 dark:text-slate-400">
                             {u.position_title || u.user_type}
-                            {u.manager_name ? ` • Mgr: ${u.manager_name}` : ""}
+                            {u.manager_name ? ` · ${t("Manager", "អ្នកគ្រប់គ្រង")}: ${u.manager_name}` : ""}
                           </p>
                         </div>
                       </td>
@@ -498,8 +446,8 @@ export default function AdminUsersPage() {
                       <td className="py-3.5 px-4">
                         <div className="flex flex-wrap gap-1 max-w-[220px]">
                           {u.is_superuser && (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/20 dark:bg-indigo-950/70 dark:text-indigo-300">
-                              SUPERUSER
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 ring-1 ring-blue-600/20 dark:bg-blue-950/70 dark:text-blue-300">
+                              {t("Super admin", "អ្នកគ្រប់គ្រងជាន់ខ្ពស់")}
                             </span>
                           )}
                           {Array.from(new Set(u.roles)).map((r) => (
@@ -507,7 +455,7 @@ export default function AdminUsersPage() {
                               key={`${u.id}-${r}`}
                               className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                             >
-                              {r}
+                              {roleName(r)}
                             </span>
                           ))}
                         </div>
@@ -517,11 +465,11 @@ export default function AdminUsersPage() {
                         <div className="flex flex-col items-start gap-1">
                           {u.is_locked ? (
                             <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium bg-rose-50 text-rose-700 ring-1 ring-rose-600/20 dark:bg-rose-950/60 dark:text-rose-300">
-                              <Lock className="w-3 h-3" /> Locked ({u.failed_login_count})
+                              <Lock className="w-3 h-3" /> {t("Locked (", "ជាប់សោ (")}{u.failed_login_count})
                             </span>
                           ) : u.is_active && u.status === "ACTIVE" ? (
                             <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              ACTIVE
+                              {t("Active", "សកម្ម")}
                             </span>
                           ) : (
                             <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-950/60 dark:text-amber-300">
@@ -550,7 +498,7 @@ export default function AdminUsersPage() {
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
-                            {t("Edit", "កែប្រែ")}
+                            {t("Edit", "កែ")}
                           </button>
 
                           {!isSelf && (
@@ -561,7 +509,7 @@ export default function AdminUsersPage() {
                                 title={u.is_active ? t("Deactivate", "បិទដំណើរការ") : t("Activate", "បើកដំណើរការ")}
                                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                                   u.is_active
-                                    ? "bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300"
+                                    ? "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                                     : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                                 }`}
                               >
@@ -572,10 +520,10 @@ export default function AdminUsersPage() {
                               <button
                                 onClick={() => setDeleteTarget(u)}
                                 title={t("Delete User", "លុបអ្នកប្រើប្រាស់")}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors"
+                                aria-label={t("Delete User", "លុបអ្នកប្រើប្រាស់")}
+                                className="p-2 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 transition-colors"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                {t("Delete", "លុប")}
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </>
                           )}
@@ -587,6 +535,20 @@ export default function AdminUsersPage() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <span>{t(`${people.length} people`, `${people.length} នាក់`)}</span>
+          {pageCount > 1 && (
+            <span className="flex items-center gap-2">
+              <button onClick={() => setPage(currentPage - 1)} disabled={currentPage === 1} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">
+                {t("Previous", "មុន")}
+              </button>
+              <span className="tabular-nums">{currentPage} / {pageCount}</span>
+              <button onClick={() => setPage(currentPage + 1)} disabled={currentPage === pageCount} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">
+                {t("Next", "បន្ទាប់")}
+              </button>
+            </span>
+          )}
         </div>
       </div>
 
@@ -695,9 +657,9 @@ export default function AdminUsersPage() {
                     onChange={(e) => setForm({ ...form, user_type: e.target.value })}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                   >
-                    <option value="STUDENT">STUDENT</option>
-                    <option value="TEACHER">TEACHER</option>
-                    <option value="STAFF">ADMIN / STAFF</option>
+                    <option value="STUDENT">{t("Student", "សិស្សនិស្សិត")}</option>
+                    <option value="TEACHER">{t("Teacher", "គ្រូ")}</option>
+                    <option value="STAFF">{t("Staff", "បុគ្គលិក")}</option>
                   </select>
                 </div>
 
@@ -710,10 +672,10 @@ export default function AdminUsersPage() {
                     onChange={(e) => setForm({ ...form, status: e.target.value })}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                   >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="INACTIVE">INACTIVE</option>
-                    <option value="SUSPENDED">SUSPENDED</option>
-                    <option value="TERMINATED">TERMINATED</option>
+                    <option value="ACTIVE">{t("Active", "សកម្ម")}</option>
+                    <option value="INACTIVE">{t("Inactive", "អសកម្ម")}</option>
+                    <option value="SUSPENDED">{t("Suspended", "ផ្អាក")}</option>
+                    <option value="TERMINATED">{t("Terminated", "ឈប់ធ្វើការ")}</option>
                   </select>
                 </div>
               </div>
@@ -750,7 +712,7 @@ export default function AdminUsersPage() {
                       onChange={(e) => setForm({ ...form, org_unit_id: e.target.value })}
                       className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                     >
-                      <option value="">-- None --</option>
+                      <option value="">{t("-- None --", "-- គ្មាន --")}</option>
                       {(meta?.org_units || []).map((ou) => (
                         <option key={ou.id} value={ou.id}>
                           {ou.name}
@@ -768,7 +730,7 @@ export default function AdminUsersPage() {
                       onChange={(e) => setForm({ ...form, position_id: e.target.value })}
                       className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                     >
-                      <option value="">-- None --</option>
+                      <option value="">{t("-- None --", "-- គ្មាន --")}</option>
                       {(meta?.positions || []).map((pos) => (
                         <option key={pos.id} value={pos.id}>
                           {pos.title}
@@ -786,7 +748,7 @@ export default function AdminUsersPage() {
                       onChange={(e) => setForm({ ...form, manager_id: e.target.value })}
                       className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                     >
-                      <option value="">-- None --</option>
+                      <option value="">{t("-- None --", "-- គ្មាន --")}</option>
                       {(meta?.managers || [])
                         .filter((m) => !editingUser || m.id !== editingUser.id)
                         .map((m) => (
@@ -813,7 +775,7 @@ export default function AdminUsersPage() {
                         key={r.id}
                         className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
                           checked
-                            ? "border-indigo-500 bg-indigo-50/70 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                            ? "border-blue-500 bg-blue-50/70 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                             : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                         }`}
                       >
@@ -821,7 +783,7 @@ export default function AdminUsersPage() {
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleRole(r.code)}
-                          className="rounded text-indigo-600"
+                          className="rounded text-blue-600"
                         />
                         <span className="truncate">{r.code}</span>
                       </label>
@@ -844,16 +806,16 @@ export default function AdminUsersPage() {
                       checked={form.is_staff}
                       onChange={(e) => setForm({ ...form, is_staff: e.target.checked })}
                     />
-                    Staff Access
+                    {t("Staff Access", "សិទ្ធិបុគ្គលិករដ្ឋបាល")}
                   </label>
                   {currentUser?.is_superuser && (
-                    <label className="flex items-center gap-2 text-xs font-medium text-indigo-700 dark:text-indigo-300 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-medium text-blue-700 dark:text-blue-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={form.is_superuser}
                         onChange={(e) => setForm({ ...form, is_superuser: e.target.checked })}
                       />
-                      Superuser
+                      {t("Superuser", "សិទ្ធិពេញលេញ")}
                     </label>
                   )}
                 </div>
@@ -870,7 +832,7 @@ export default function AdminUsersPage() {
                 <button
                   type="submit"
                   disabled={saveMutation.isPending}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm disabled:opacity-50"
                 >
                   {saveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
                   {editingUser ? t("Save Changes", "រក្សាទុកការកែប្រែ") : t("Create User", "បង្កើតអ្នកប្រើប្រាស់")}

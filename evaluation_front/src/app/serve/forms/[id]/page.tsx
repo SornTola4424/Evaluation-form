@@ -3,8 +3,8 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { LogoMark } from "@/components/brand/logo";
 import {
-  GraduationCap,
   Globe,
   Sun,
   Moon,
@@ -108,6 +108,7 @@ export default function PublicServeFormPage() {
 
   // Language & Theme
   const [locale, setLocale] = useState<"en" | "km">("en");
+  const t = (en: string, km: string) => (locale === "km" ? km : en);
   const [isDark, setIsDark] = useState(false);
 
   // Guest inputs
@@ -134,6 +135,7 @@ export default function PublicServeFormPage() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const isDarkMode = document.documentElement.classList.contains("dark");
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the theme only exists in the browser
       setIsDark(isDarkMode);
     }
   }, []);
@@ -281,7 +283,7 @@ export default function PublicServeFormPage() {
         text_value: val.is_not_applicable ? null : val.text_value,
         number_value: val.is_not_applicable ? null : val.number_value,
         bool_value: val.is_not_applicable ? null : val.bool_value,
-        date_value: val.is_not_applicable ? null : val.date_value,
+        date_value: val.is_not_applicable ? null : val.date_value || null,
         comment_text: val.comment_text || null,
         is_not_applicable: Boolean(val.is_not_applicable),
       }));
@@ -342,14 +344,14 @@ export default function PublicServeFormPage() {
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-6">
         <div className="flex flex-col items-center gap-4 text-center max-w-sm">
           <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/20 animate-pulse">
-            <GraduationCap className="w-6 h-6" />
+            <LogoMark className="w-8 h-8" />
           </div>
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Loading Evaluation Form...
+              {t("Loading Evaluation Form...", "កំពុងបើកទម្រង់...")}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Synchronizing with Oracle Database Free 23ai Engine
+              {t("One moment, please", "សូមរង់ចាំបន្តិច")}
             </p>
           </div>
           <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
@@ -367,7 +369,7 @@ export default function PublicServeFormPage() {
             <AlertCircle className="w-6 h-6" />
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-            Form Not Available
+            {t("Form Not Available", "ទម្រង់នេះមិនអាចប្រើបាន")}
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400">
             {error || "This evaluation form is either unavailable or has not been published."}
@@ -377,7 +379,7 @@ export default function PublicServeFormPage() {
               onClick={() => router.push("/login")}
               className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm transition-all shadow-sm"
             >
-              Go to System Login
+              {t("Go to System Login", "ទៅទំព័រចូលគណនី")}
             </button>
           </div>
         </div>
@@ -399,7 +401,7 @@ export default function PublicServeFormPage() {
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Response Recorded in Oracle 23ai</span>
+              <span>{t("Response recorded", "បានទទួលចម្លើយ")}</span>
             </span>
             <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
               {locale === "km" ? "ការវាយតម្លៃបានជោគជ័យ!" : "Evaluation Submitted!"}
@@ -414,26 +416,26 @@ export default function PublicServeFormPage() {
           {/* Submission Receipt Details */}
           <div className="bg-slate-50 dark:bg-slate-950/60 rounded-2xl p-4 border border-slate-200 dark:border-slate-800/80 text-left space-y-2 text-xs">
             <div className="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800/60">
-              <span className="text-slate-500">Form:</span>
+              <span className="text-slate-500">{t("Form:", "ទម្រង់៖")}</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200">{form.name}</span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800/60">
-              <span className="text-slate-500">Evaluation ID:</span>
+              <span className="text-slate-500">{t("Evaluation ID:", "លេខចម្លើយ៖")}</span>
               <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
                 #{submittedData.evaluation_id}
               </span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-200/60 dark:border-slate-800/60">
-              <span className="text-slate-500">Evaluator:</span>
+              <span className="text-slate-500">{t("Evaluator:", "អ្នកវាយតម្លៃ៖")}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200">
                 {submittedData.evaluator_name || (isAuth ? form.respondent_info?.name : "Guest Respondent")}
               </span>
             </div>
             {submittedData.overall_score !== null && submittedData.overall_score !== undefined && (
               <div className="flex justify-between py-1">
-                <span className="text-slate-500">Computed Score:</span>
+                <span className="text-slate-500">{t("Score:", "ពិន្ទុ៖")}</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                  {submittedData.overall_score.toFixed(2)} pts
+                  {submittedData.overall_score.toFixed(2)} {t("pts", "ពិន្ទុ")}
                 </span>
               </div>
             )}
@@ -466,15 +468,12 @@ export default function PublicServeFormPage() {
       <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20 shrink-0">
-            <GraduationCap className="w-5 h-5" />
+            <LogoMark className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <span className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">
-                Evaluation System
-              </span>
-              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400">
-                Oracle 23ai
+                {t("Evaluation System", "ប្រព័ន្ធវាយតម្លៃ")}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs sm:max-w-md">
@@ -516,13 +515,13 @@ export default function PublicServeFormPage() {
                 <p className="font-semibold leading-tight text-slate-900 dark:text-white">
                   {form.respondent_info?.name}
                 </p>
-                <p className="text-[10px] text-slate-400">Authenticated User</p>
+                <p className="text-[11px] text-slate-400">{t("Signed in", "បានចូលគណនី")}</p>
               </div>
             </div>
           ) : (
             <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Guest Mode</span>
+              <span>{t("Guest", "ភ្ញៀវ")}</span>
             </div>
           )}
         </div>
@@ -540,10 +539,10 @@ export default function PublicServeFormPage() {
             </span>
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/60 flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Public & User Serving</span>
+              <span>{t("Open survey", "ការស្ទង់មតិ")}</span>
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-              Code: {form.code}
+              {t("Code:", "កូដ៖")} {form.code}
             </span>
           </div>
 
@@ -569,7 +568,7 @@ export default function PublicServeFormPage() {
                     </span>
                   ) : (
                     <span>
-                      Submitting as: <strong>{form.respondent_info?.name}</strong> ({form.respondent_info?.email}). Response will be linked to your account.
+                      {t("Submitting as:", "ដាក់ស្នើក្នុងនាម៖")} <strong>{form.respondent_info?.name}</strong> ({form.respondent_info?.email}{t("). Your answers are saved under your account.", ")។ ចម្លើយនឹងរក្សាទុកក្រោមគណនីរបស់អ្នក។")}
                     </span>
                   )}
                 </div>
@@ -593,7 +592,7 @@ export default function PublicServeFormPage() {
                       type="text"
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="e.g. John Doe / សុខ តារា"
+                      placeholder={t("e.g. John Doe", "សុខ តារា")}
                       className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
@@ -677,11 +676,11 @@ export default function PublicServeFormPage() {
                                 #{qIdx + 1}
                               </span>
                               {q.is_required && (
-                                <span className="text-red-500 font-bold text-sm" title="Required">
+                                <span className="text-red-500 font-bold text-sm" title={t("Required", "ចាំបាច់")}>
                                   *
                                 </span>
                               )}
-                              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                              <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                                 {q.question_type}
                               </span>
                             </div>

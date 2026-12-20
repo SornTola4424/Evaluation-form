@@ -3,17 +3,23 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied, NotFound
+from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from drf_spectacular.utils import extend_schema
 
 from .models import SystemSetting, AuditLog
+from .services import log_action
 from .serializers import SystemSettingSerializer, AuditLogSerializer
+
+# The settings this application reads; others in the table would do nothing if changed
+USED_SETTINGS = (
+    'evaluation.min_responses_for_anonymity', 'security.lock_minutes', 'security.max_failed_logins',
+)
 
 class SystemSettingsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        settings = SystemSetting.objects.select_related('updated_by').all().order_by('setting_key')
+        settings = SystemSetting.objects.select_related('updated_by').filter(setting_key__in=USED_SETTINGS).order_by('setting_key')
         return Response(SystemSettingSerializer(settings, many=True).data)
 
     def patch(self, request):
@@ -28,6 +34,11 @@ class SystemSettingsView(APIView):
         except SystemSetting.DoesNotExist:
             raise NotFound(f"Setting {key} not found")
 
+        if setting.value_type == 'NUMBER' and not (str(new_val).isdigit() and int(new_val) > 0):
+            raise ValidationError("Enter a whole number greater than zero.")
+        if setting.value_type == 'BOOLEAN' and str(new_val) not in ('true', 'false'):
+            raise ValidationError("Choose true or false.")
+
         now = timezone.now()
         setting.setting_value = str(new_val)
         setting.updated_by = request.user
@@ -35,15 +46,7 @@ class SystemSettingsView(APIView):
         setting.save()
 
         # Log audit entry
-        AuditLog.objects.create(
-            actor=request.user,
-            action="UPDATE_SETTING",
-            entity_type="SYSTEM_SETTING",
-            entity_id=setting.id,
-            ip_address=request.META.get('REMOTE_ADDR'),
-            payload_json={"setting_key": key, "new_value": str(new_val)},
-            created_at=now
-        )
+        log_action(request, 'UPDATE_SETTING', 'SYSTEM_SETTING', setting.id, setting=key, new_value=str(new_val))
 
         return Response(SystemSettingSerializer(setting).data)
 

@@ -103,8 +103,8 @@ def setup_user_appraisal_data(user: User):
     print(f"  [OK] Evaluation Form (ID: {form.id}, Code: {form.code}) ready.")
 
     # 3. Synchronize real Evaluation Result from actual submitted evaluations
-    from apps.results.services import sync_user_evaluation_results
-    sync_user_evaluation_results(user)
+    from apps.results.services import sync_survey_results
+    sync_survey_results(user)
     res = EvaluationResult.objects.filter(evaluatee=user).first()
     if res:
         print(f"  [OK] Real Evaluation Result synced: Score={res.final_score}/5.0, Grade={res.final_grade}, Responses={res.response_count}")

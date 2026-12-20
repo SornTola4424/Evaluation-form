@@ -1,5 +1,9 @@
 from decimal import Decimal
 from rest_framework import serializers
+from apps.cycles.models import is_survey_cycle
+from apps.evaluations.models import EvaluationAssignment
+from apps.evaluations.services.anonymity import hidden_groups, min_responses
+from .services import needs_discussion
 from .models import (
     EvaluationResult,
     CompetencyResult,
@@ -20,6 +24,17 @@ def get_grade_color_cached(grade_code):
         except Exception:
             _BAND_COLOR_CACHE = {}
     return _BAND_COLOR_CACHE.get(grade_code, '#16a34a')
+
+def result_title(result):
+    """The review's name; for a survey, the name of the form people answered."""
+    if is_survey_cycle(result.cycle):
+        name = EvaluationAssignment.objects.filter(
+            cycle_id=result.cycle_id, evaluatee_id=result.evaluatee_id
+        ).values_list('form__name', flat=True).first()
+        if name:
+            return name
+    return result.cycle.name
+
 
 class RatingBandSerializer(serializers.ModelSerializer):
     class Meta:
@@ -54,17 +69,7 @@ class EvaluationResultListSerializer(serializers.ModelSerializer):
         ]
 
     def get_cycle_name(self, obj):
-        from apps.evaluations.models import EvaluationAssignment
-        form = EvaluationAssignment.objects.filter(
-            cycle=obj.cycle,
-            evaluatee=obj.evaluatee
-        ).values_list('form__name', 'form__code').first()
-        if form and form[0]:
-            name, code = form
-            return f"{name} ({code})" if code else name
-        if obj.cycle and obj.cycle.name:
-            return obj.cycle.name
-        return "Performance Review"
+        return result_title(obj)
 
     def get_evaluatee_name(self, obj):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
@@ -106,10 +111,13 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
     competency_scores = CompetencyScoreItemSerializer(many=True, read_only=True)
     is_anonymous = serializers.BooleanField(source='cycle.is_anonymous', read_only=True)
     is_masked = serializers.SerializerMethodField()
+    hidden_groups = serializers.SerializerMethodField()
     mask_reason = serializers.SerializerMethodField()
     can_acknowledge = serializers.SerializerMethodField()
     can_appeal = serializers.SerializerMethodField()
     has_appealed = serializers.SerializerMethodField()
+    appeal = serializers.SerializerMethodField()
+    awaiting_discussion = serializers.SerializerMethodField()
 
     class Meta:
         model = EvaluationResult
@@ -143,24 +151,17 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
             'competency_scores',
             'is_anonymous',
             'is_masked',
+            'hidden_groups',
             'mask_reason',
             'can_acknowledge',
             'can_appeal',
             'has_appealed',
+            'appeal',
+            'awaiting_discussion',
         ]
 
     def get_cycle_name(self, obj):
-        from apps.evaluations.models import EvaluationAssignment
-        form = EvaluationAssignment.objects.filter(
-            cycle=obj.cycle,
-            evaluatee=obj.evaluatee
-        ).values_list('form__name', 'form__code').first()
-        if form and form[0]:
-            name, code = form
-            return f"{name} ({code})" if code else name
-        if obj.cycle and obj.cycle.name:
-            return obj.cycle.name
-        return "Performance Review"
+        return result_title(obj)
 
     def get_evaluatee_name(self, obj):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
@@ -183,41 +184,54 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
             'color_hex': '#16a34a'
         }
 
-    def _should_mask(self, obj):
-        # Mask if cycle is anonymous and response_count is below threshold (default 3)
-        # and requester is not super admin
-        user = self.context.get('request').user if self.context.get('request') else None
-        if user and user.is_superuser:
-            return False
-        if obj.cycle.is_anonymous and (obj.response_count or 0) < 3:
-            return True
-        return False
+    def _hidden_groups(self, obj):
+        """Evaluator groups this viewer may not see because too few people answered."""
+        if not hasattr(self, '_hidden_cache'):
+            self._hidden_cache = {}
+        if obj.pk not in self._hidden_cache:
+            request = self.context.get('request')
+            self._hidden_cache[obj.pk] = hidden_groups(request.user, obj.cycle, obj.evaluatee_id) if request else set()
+        return self._hidden_cache[obj.pk]
 
     def get_is_masked(self, obj):
-        return self._should_mask(obj)
+        return bool(self._hidden_groups(obj))
+
+    def get_hidden_groups(self, obj):
+        return sorted(self._hidden_groups(obj))
 
     def get_mask_reason(self, obj):
-        if self._should_mask(obj):
-            return "Not enough data to display peer/manager breakdown (requires at least 3 responses)"
-        return None
+        hidden = self._hidden_groups(obj)
+        if not hidden:
+            return None
+        names = " and ".join(sorted(group.lower() for group in hidden))
+        return (
+            f"The {names} scores and comments are hidden because fewer than {min_responses()} people answered."
+        )
 
     def get_radar_data(self, obj):
         # Format for Recharts RadarChart:
         # [{ "subject": "Communication", "score": 4.2, "fullMark": 5.0 }]
-        comp_scores = obj.competency_scores.all()
-        # Deduplicate by competency
+        # One score per competency: everyone's ratings weighted by response count.
+        # Self-ratings count only when nobody else rated that competency.
+        by_competency = {}
+        hidden = self._hidden_groups(obj)
+        for cs in obj.competency_scores.all():
+            if cs.relationship_type in hidden:
+                continue
+            by_competency.setdefault(cs.competency_id, []).append(cs)
+
         radar = []
-        seen = set()
-        for cs in comp_scores:
-            if cs.competency_id not in seen:
-                seen.add(cs.competency_id)
-                radar.append({
-                    'subject': cs.competency.name,
-                    'subject_km': cs.competency.name_km or cs.competency.name,
-                    'category': cs.competency.category,
-                    'score': float(cs.avg_score),
-                    'fullMark': 5.0,
-                })
+        for scores in by_competency.values():
+            scores = [cs for cs in scores if cs.relationship_type != 'SELF'] or scores
+            total = sum(cs.response_count or 1 for cs in scores)
+            competency = scores[0].competency
+            radar.append({
+                'subject': competency.name,
+                'subject_km': competency.name_km or competency.name,
+                'category': competency.category,
+                'score': round(sum(float(cs.avg_score) * (cs.response_count or 1) for cs in scores) / total, 2),
+                'fullMark': 5.0,
+            })
         return radar
 
     def get_answer_analysis(self, obj):
@@ -226,6 +240,8 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
             evaluation__assignment__cycle=obj.cycle,
             evaluation__assignment__evaluatee=obj.evaluatee,
             evaluation__status=EvaluationStatus.SUBMITTED,
+        ).exclude(
+            evaluation__assignment__relationship_type__in=self._hidden_groups(obj)
         ).select_related(
             'question',
             'question__section',
@@ -269,10 +285,19 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
             elif ans.option is not None:
                 label = ans.option.label
                 bucket['dist_counts'][label] = bucket['dist_counts'].get(label, 0) + 1
-                if ans.option.score_value is not None:
+                if q.is_scored and ans.option.score_value is not None:
                     score_val = float(ans.option.score_value)
-            elif ans.number_value is not None:
-                score_val = float(ans.number_value)
+            else:
+                # Plain facts, not scores: show what was answered without averaging it
+                label = None
+                if ans.number_value is not None:
+                    label = f'{float(ans.number_value):g}'
+                elif ans.bool_value is not None:
+                    label = 'Yes' if ans.bool_value else 'No'
+                elif ans.date_value is not None:
+                    label = ans.date_value.isoformat()
+                if label is not None:
+                    bucket['dist_counts'][label] = bucket['dist_counts'].get(label, 0) + 1
 
             if score_val is not None:
                 bucket['scores'].append(score_val)
@@ -308,27 +333,40 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
         if not user:
             return False
         return (obj.evaluatee_id == user.id and 
-                obj.status in (ResultStatus.PUBLISHED, 'APPROVED') and 
-                obj.acknowledged_at is None)
+                obj.status == ResultStatus.PUBLISHED and 
+                obj.acknowledged_at is None and
+                not needs_discussion(obj))
 
     def get_can_appeal(self, obj):
         user = self.context.get('request').user if self.context.get('request') else None
         if not user:
             return False
         return (obj.evaluatee_id == user.id and 
-                obj.status in (ResultStatus.PUBLISHED, ResultStatus.ACKNOWLEDGED, 'APPROVED') and 
+                obj.status == ResultStatus.PUBLISHED and 
+                obj.acknowledged_at is None and
+                obj.cycle.status != 'CLOSED' and
                 not obj.appeals.exists())
 
     def get_has_appealed(self, obj):
         return obj.appeals.exists()
 
+    def get_appeal(self, obj):
+        appeal = obj.appeals.order_by('-id').first()
+        if not appeal:
+            return None
+        return {'status': appeal.status, 'reason': appeal.reason, 'resolution': appeal.resolution}
+
+    def get_awaiting_discussion(self, obj):
+        return obj.acknowledged_at is None and needs_discussion(obj)
+
     def to_representation(self, instance):
         ret = super().to_representation(instance)
-        # If masked, conceal peer_score, subordinate_score, and student_score
-        if self._should_mask(instance):
-            ret['peer_score'] = None
-            ret['subordinate_score'] = None
-            ret['student_score'] = None
+        hidden = self._hidden_groups(instance)
+        for group in hidden:
+            ret[f'{group.lower()}_score'] = None
+        ret['competency_scores'] = [
+            cs for cs in ret['competency_scores'] if cs['relationship_type'] not in hidden
+        ]
         return ret
 
 
@@ -341,6 +379,7 @@ class CalibrationResultItemSerializer(serializers.ModelSerializer):
     grade_color_hex = serializers.SerializerMethodField()
     latest_adjustment_reason = serializers.SerializerMethodField()
     latest_adjusted_by = serializers.SerializerMethodField()
+    appeal_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = EvaluationResult
@@ -362,26 +401,18 @@ class CalibrationResultItemSerializer(serializers.ModelSerializer):
             'status',
             'latest_adjustment_reason',
             'latest_adjusted_by',
+            'appeal_reason',
         ]
-
-    def get_cycle_name(self, obj):
-        from apps.evaluations.models import EvaluationAssignment
-        form = EvaluationAssignment.objects.filter(
-            cycle=obj.cycle,
-            evaluatee=obj.evaluatee
-        ).values_list('form__name', 'form__code').first()
-        if form and form[0]:
-            name, code = form
-            return f"{name} ({code})" if code else name
-        if obj.cycle and obj.cycle.name:
-            return obj.cycle.name
-        return "Performance Review"
 
     def get_evaluatee_name(self, obj):
         return obj.evaluatee.get_full_name() or obj.evaluatee.username
 
     def get_grade_color_hex(self, obj):
         return get_grade_color_cached(obj.final_grade)
+
+    def get_appeal_reason(self, obj):
+        open_appeals = [a for a in obj.appeals.all() if a.status in ('OPEN', 'UNDER_REVIEW')]
+        return open_appeals[-1].reason if open_appeals else None
 
     def _get_latest_adjustment(self, obj):
         if hasattr(obj, '_prefetched_objects_cache') and 'adjustments' in obj._prefetched_objects_cache:
@@ -402,13 +433,17 @@ class CalibrationResultItemSerializer(serializers.ModelSerializer):
 
 
 class CalibrationAdjustRequestSerializer(serializers.Serializer):
-    session_id = serializers.IntegerField(required=False, default=1)
+    session_id = serializers.IntegerField(required=False, allow_null=True)
     result_id = serializers.IntegerField()
     new_score = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal('1.0'), max_value=Decimal('5.0'))
     reason = serializers.CharField(min_length=5, max_length=1000, required=True, allow_blank=False)
 
 
 class AppealCreateSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=10, required=True, allow_blank=False)
+
+
+class AppealRejectSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=10, required=True, allow_blank=False)
 
 

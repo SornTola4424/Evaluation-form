@@ -11,19 +11,41 @@ from .models import (
     EvaluationAssignment,
     Evaluation,
     EvaluationAnswer,
+    EvaluationComment,
     AssignmentStatus,
     EvaluationStatus
 )
+from apps.cycles.models import SURVEY_CYCLE_PREFIX, is_survey_cycle
+from .services.anonymity import is_identity_hidden
 from .serializers import (
     EvaluationAssignmentListSerializer,
     EvaluationDetailSerializer,
     EvaluationSaveAnswersSerializer
 )
 from .services.oracle_procs import OracleEvaluationProcs
+from .services.validation import ensure_cycle_accepts_answers, validate_answers
 
 from apps.organization.models import UserOrgMembership
 from apps.common.permissions import is_university_admin, is_university_teacher
+from apps.audit.services import log_action
 from django.db import models
+
+ANSWER_FIELDS = (
+    'rating_value', 'option_id', 'text_value', 'number_value',
+    'bool_value', 'date_value', 'comment_text',
+)
+
+
+def save_answers(evaluation, answers, now):
+    for item in answers:
+        values = {field: item.get(field) for field in ANSWER_FIELDS}
+        values['is_not_applicable'] = item.get('is_not_applicable', False)
+        values['answered_at'] = now
+        EvaluationAnswer.objects.update_or_create(
+            evaluation=evaluation, question_id=item['question_id'], defaults=values
+        )
+    return len(answers)
+
 
 class TeamEvaluationsListView(APIView):
     permission_classes = [IsAuthenticated]
@@ -32,8 +54,8 @@ class TeamEvaluationsListView(APIView):
     def get(self, request):
         user = request.user
         if is_university_admin(user):
-            # Admin sees all Teacher evaluations
-            qs = EvaluationAssignment.objects.filter(evaluatee__user_type='TEACHER')
+            # HR follows everyone; answers to public surveys are on the reports page
+            qs = EvaluationAssignment.objects.exclude(cycle__code__startswith=SURVEY_CYCLE_PREFIX)
         elif is_university_teacher(user):
             # Teacher sees only their own students' evaluations
             subordinate_ids = list(UserOrgMembership.objects.filter(manager=user).values_list('user_id', flat=True))
@@ -60,7 +82,7 @@ class TeamEvaluationsListView(APIView):
             'evaluatee__memberships__org_unit'
         ).order_by('-due_date', '-id')
 
-        serializer = EvaluationAssignmentListSerializer(qs, many=True)
+        serializer = EvaluationAssignmentListSerializer(qs, many=True, context={'request': request})
         return Response(serializer.data)
 
 
@@ -72,7 +94,8 @@ class MyEvaluationsListView(APIView):
         qs = EvaluationAssignment.objects.filter(
             models.Q(evaluator=request.user) |
             (
-                models.Q(form__created_by=request.user) &
+                # Responses to the surveys this user shares by link
+                models.Q(form__created_by=request.user, cycle__code__startswith=SURVEY_CYCLE_PREFIX) &
                 (models.Q(status=AssignmentStatus.SUBMITTED) | models.Q(evaluation__status=EvaluationStatus.SUBMITTED))
             )
         ).distinct()
@@ -129,6 +152,8 @@ class EvaluationDetailView(APIView):
             if not asg:
                 raise NotFound("Evaluation not found")
             
+            if is_identity_hidden(request.user, asg):
+                raise PermissionDenied("Peer and subordinate evaluations are anonymous")
             is_subordinate = UserOrgMembership.objects.filter(manager=request.user, user_id=asg.evaluatee_id).exists()
             if (asg.evaluator_id != request.user.id and 
                 not is_subordinate and 
@@ -158,9 +183,11 @@ class EvaluationDetailView(APIView):
         asg = evaluation.assignment
         is_subordinate = UserOrgMembership.objects.filter(manager=request.user, user_id=asg.evaluatee_id).exists()
         is_form_owner_submitted = (
-            asg.form.created_by_id == request.user.id and
+            asg.form.created_by_id == request.user.id and is_survey_cycle(asg.cycle) and
             (asg.status == AssignmentStatus.SUBMITTED or evaluation.status == EvaluationStatus.SUBMITTED)
         )
+        if is_identity_hidden(request.user, asg):
+            raise PermissionDenied("Peer and subordinate evaluations are anonymous")
         is_teacher_viewing_student = is_university_teacher(request.user) and (
             asg.evaluatee.teacher_id == request.user.id or is_subordinate
         )
@@ -180,13 +207,17 @@ class EvaluationRequestRevisionView(APIView):
 
     def post(self, request, pk):
         try:
-            evaluation = Evaluation.objects.select_related('assignment__evaluatee', 'assignment__evaluator').get(pk=pk)
+            evaluation = Evaluation.objects.select_related(
+                'assignment__evaluatee', 'assignment__evaluator', 'assignment__cycle'
+            ).get(pk=pk)
         except Evaluation.DoesNotExist:
             raise NotFound("Evaluation not found")
 
         asg = evaluation.assignment
         is_manager = UserOrgMembership.objects.filter(manager=request.user, user_id=asg.evaluatee_id).exists()
-        if not (is_manager or request.user.is_staff or request.user.is_superuser):
+        if is_identity_hidden(request.user, asg):
+            raise PermissionDenied("Peer and subordinate evaluations are anonymous")
+        if not (is_manager or is_university_admin(request.user)):
             raise PermissionDenied("Only the manager or administrator can request revisions")
 
         if evaluation.status != EvaluationStatus.SUBMITTED:
@@ -205,13 +236,16 @@ class EvaluationRequestRevisionView(APIView):
         now = timezone.now()
         with transaction.atomic():
             evaluation.status = 'RETURNED'
-            evaluation.improvements = f"[Revision Requested by {request.user.get_full_name() or request.user.username}]: {reason}"
             evaluation.updated_at = now
-            evaluation.save(update_fields=['status', 'improvements', 'updated_at'])
+            evaluation.save(update_fields=['status', 'updated_at'])
 
             asg.status = AssignmentStatus.IN_PROGRESS
             asg.updated_at = now
             asg.save(update_fields=['status', 'updated_at'])
+
+            # Kept apart from the evaluator's own text, which the employee will read
+            EvaluationComment.objects.create(evaluation=evaluation, author=request.user, body=reason)
+            log_action(request, 'REQUEST_REVISION', 'EVALUATION', evaluation.id, reason=reason)
 
             # Log / notify evaluator
             try:
@@ -243,7 +277,7 @@ class EvaluationSaveAnswersView(APIView):
 
     @extend_schema(request=EvaluationSaveAnswersSerializer, responses={200: EvaluationSaveAnswersSerializer})
     def put(self, request, pk):
-        save_qs = Evaluation.objects.select_related('assignment')
+        save_qs = Evaluation.objects.select_related('assignment__cycle', 'assignment__form__default_scale')
         evaluation = save_qs.filter(pk=pk).first() or save_qs.filter(assignment_id=pk).first()
 
         if not evaluation:
@@ -270,6 +304,8 @@ class EvaluationSaveAnswersView(APIView):
         serializer = EvaluationSaveAnswersSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        ensure_cycle_accepts_answers(asg.cycle)
+        validate_answers(asg.form, data.get('answers', []))
 
         now = timezone.now()
         with transaction.atomic():
@@ -292,31 +328,7 @@ class EvaluationSaveAnswersView(APIView):
                 asg.updated_at = now
                 asg.save(update_fields=['status', 'updated_at'])
 
-            # Upsert answers
-            saved_count = 0
-            for item in data.get('answers', []):
-                q_id = item['question_id']
-                ans, created = EvaluationAnswer.objects.get_or_create(
-                    evaluation=evaluation,
-                    question_id=q_id,
-                    defaults={
-                        'rating_value': item.get('rating_value'),
-                        'option_id': item.get('option_id'),
-                        'text_value': item.get('text_value'),
-                        'comment_text': item.get('comment_text'),
-                        'is_not_applicable': item.get('is_not_applicable', False),
-                        'answered_at': now,
-                    }
-                )
-                if not created:
-                    ans.rating_value = item.get('rating_value')
-                    ans.option_id = item.get('option_id')
-                    ans.text_value = item.get('text_value')
-                    ans.comment_text = item.get('comment_text')
-                    ans.is_not_applicable = item.get('is_not_applicable', False)
-                    ans.answered_at = now
-                    ans.save()
-                saved_count += 1
+            saved_count = save_answers(evaluation, data.get('answers', []), now)
 
         return Response({
             "success": True,
@@ -331,7 +343,7 @@ class EvaluationSubmitView(APIView):
 
     @extend_schema(request=EvaluationSaveAnswersSerializer, responses={200: EvaluationDetailSerializer})
     def post(self, request, pk):
-        save_qs = Evaluation.objects.select_related('assignment')
+        save_qs = Evaluation.objects.select_related('assignment__cycle', 'assignment__form__default_scale')
         evaluation = save_qs.filter(pk=pk).first() or save_qs.filter(assignment_id=pk).first()
 
         if not evaluation:
@@ -355,45 +367,27 @@ class EvaluationSubmitView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # First save any pending answers if provided in request body
-        if 'answers' in request.data:
-            save_serializer = EvaluationSaveAnswersSerializer(data=request.data)
-            if save_serializer.is_valid():
-                save_data = save_serializer.validated_data
-                now = timezone.now()
-                with transaction.atomic():
-                    if 'overall_comment' in save_data:
-                        evaluation.overall_comment = save_data['overall_comment']
-                    if 'strengths' in save_data:
-                        evaluation.strengths = save_data['strengths']
-                    if 'improvements' in save_data:
-                        evaluation.improvements = save_data['improvements']
-                    evaluation.save()
+        ensure_cycle_accepts_answers(asg.cycle)
+        save_serializer = EvaluationSaveAnswersSerializer(data=request.data)
+        save_serializer.is_valid(raise_exception=True)
+        save_data = save_serializer.validated_data
+        validate_answers(asg.form, save_data['answers'])
 
-                    for item in save_data.get('answers', []):
-                        EvaluationAnswer.objects.update_or_create(
-                            evaluation=evaluation,
-                            question_id=item['question_id'],
-                            defaults={
-                                'rating_value': item.get('rating_value'),
-                                'option_id': item.get('option_id'),
-                                'text_value': item.get('text_value'),
-                                'comment_text': item.get('comment_text'),
-                                'is_not_applicable': item.get('is_not_applicable', False),
-                                'answered_at': now,
-                            }
-                        )
+        now = timezone.now()
+        with transaction.atomic():
+            for field in ('overall_comment', 'strengths', 'improvements'):
+                if field in save_data:
+                    setattr(evaluation, field, save_data[field])
+            evaluation.updated_at = now
+            evaluation.save()
+            save_answers(evaluation, save_data['answers'], now)
 
-        # Call Oracle stored procedure
+        # Outside the block above: if Oracle rejects the submission because a required
+        # answer is missing, the answers given so far stay saved as a draft.
         OracleEvaluationProcs.submit_evaluation(evaluation_id=evaluation.id)
 
         # Refresh evaluation status
         evaluation.refresh_from_db()
-
-        # Real-time synchronization of evaluation results
-        if asg.evaluatee:
-            from apps.results.services import sync_user_evaluation_results
-            sync_user_evaluation_results(asg.evaluatee)
 
         return Response({
             "success": True,

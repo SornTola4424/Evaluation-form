@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/kantumruy-pro";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -22,65 +23,132 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--primary);
+
+  /* One family drawn for both Khmer and Latin */
+  --font-sans: "Kantumruy Pro Variable", "Noto Sans Khmer", ui-sans-serif, system-ui, sans-serif;
+
+  /* A step larger than Tailwind's, for Khmer marks */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.15rem;
+
+  /* Night sky: the dark surfaces, in the app and on the welcome page */
+  --color-night-950: #050816;
+  --color-night-900: #0b1030;
+  --color-night-800: #171e4a;
+  --color-night-700: #262f68;
+
+  /* Star gold: the one accent. Used for "you are here", never for a status. */
+  --color-gold-300: #ffd98a;
+  --color-gold-500: #f2b33d;
+
+  /* Brand blue, in place of Tailwind's */
+  --color-blue-50: #eff2ff;
+  --color-blue-100: #e0e6ff;
+  --color-blue-200: #c5d0ff;
+  --color-blue-300: #a0b0fc;
+  --color-blue-400: #7d90f6;
+  --color-blue-500: #5a6dec;
+  --color-blue-600: #3f51d9;
+  --color-blue-700: #3240b5;
+  --color-blue-800: #2b378f;
+  --color-blue-900: #283270;
+  --color-blue-950: #171c45;
+
+  /* Neutrals with a little of the same blue */
+  --color-slate-50: #f6f7fc;
+  --color-slate-100: #eef0f8;
+  --color-slate-200: #e0e3ef;
+  --color-slate-300: #c9cee0;
+  --color-slate-400: #8f96b3;
+  --color-slate-500: #636a89;
+  --color-slate-600: #474e6d;
+  --color-slate-700: #343a58;
+  --color-slate-800: #20264a;
+  --color-slate-900: #10152f;
+  --color-slate-950: #090d20;
+
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.875rem;
+  --radius-3xl: 1.125rem;
 }
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #f6f7fc;
+  --foreground: #10152f;
   --card: #ffffff;
-  --card-foreground: #0f172a;
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --primary: #2563eb;
+  --card-foreground: #10152f;
+  --border: #e0e3ef;
+  --input: #e0e3ef;
+  --primary: #3f51d9;
   --primary-foreground: #ffffff;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
+  --secondary: #eef0f8;
+  --secondary-foreground: #10152f;
+  --muted: #eef0f8;
+  --muted-foreground: #636a89;
+  --accent: #eef0f8;
+  --accent-foreground: #10152f;
 }
 
 .dark {
-  --background: #020617;
+  --background: #090d20;
   --foreground: #f8fafc;
-  --card: #0b132b;
+  --card: #10152f;
   --card-foreground: #f8fafc;
-  --border: #1e293b;
-  --input: #1e293b;
-  --primary: #3b82f6;
+  --border: #20264a;
+  --input: #20264a;
+  --primary: #5a6dec;
   --primary-foreground: #ffffff;
-  --secondary: #0f172a;
+  --secondary: #10152f;
   --secondary-foreground: #f8fafc;
-  --muted: #0f172a;
-  --muted-foreground: #94a3b8;
-  --accent: #1e293b;
+  --muted: #10152f;
+  --muted-foreground: #9aa1bd;
+  --accent: #20264a;
   --accent-foreground: #f8fafc;
 }
 
-/* Global Reset & Box Sizing */
-*, ::before, ::after {
-  box-sizing: border-box;
+/* In the base layer so that Tailwind utility classes can override these defaults */
+@layer base {
+  /* Global Reset & Box Sizing */
+  *, ::before, ::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    min-height: 100vh;
+    margin: 0;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+    padding: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-inter), var(--font-khmer), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
-  margin: 0;
+/* Khmer joins letters and stacks marks: spacing the letters breaks words, tight lines clip them */
+html[lang="km"] :is(.tracking-tight, .tracking-wide, .tracking-wider, .tracking-widest, .uppercase) {
+  letter-spacing: 0;
 }
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-button {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  padding: 0;
+html[lang="km"] :is(h1, h2, h3) {
+  line-height: 1.5;
 }

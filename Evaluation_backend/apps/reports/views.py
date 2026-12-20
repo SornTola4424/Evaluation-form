@@ -21,10 +21,15 @@ from .serializers import (
     GradeDistributionSerializer,
     ReportSnapshotSerializer
 )
+from apps.cycles.models import SURVEY_CYCLE_PREFIX
+from apps.evaluations.services.anonymity import hidden_groups, is_identity_hidden
 from apps.cycles.models import EvaluationCycle
 from apps.forms.models import EvaluationForm, FormSection, FormQuestion, QuestionOption
 from apps.evaluations.models import Evaluation, EvaluationAssignment, EvaluationAnswer
 from apps.accounts.models import User
+
+from apps.common.permissions import IsManager
+from apps.results.services import RELEASED_STATUSES
 
 def is_admin(user):
     from apps.common.permissions import is_university_admin
@@ -58,11 +63,20 @@ class ReportsSummaryView(APIView):
             overdue_qs = overdue_qs.filter(cycle_id=cycle_id)
 
         # 5. Cycles List
-        cycles = EvaluationCycle.objects.all().order_by('-start_date')
+        cycles = EvaluationCycle.objects.exclude(
+            code__startswith=SURVEY_CYCLE_PREFIX
+        ).order_by('-start_date')
         cycles_data = [{"id": c.id, "name": c.name, "code": c.code, "status": c.status} for c in cycles]
 
         # 6. Overall Summary Metrics & Forms Scoping
         is_admin_user = is_admin(request.user)
+        if not is_admin_user:
+            # Who is late and how departments score is for HR only; others get their own forms.
+            progress_qs = progress_qs.none()
+            grade_qs = grade_qs.none()
+            unit_qs = unit_qs.none()
+            overdue_qs = overdue_qs.none()
+            cycles_data = []
         scope = request.query_params.get('scope')
         author_id = request.query_params.get('author_id')
 
@@ -203,6 +217,10 @@ class FormReportDetailView(APIView):
             'answers__question',
             'answers__option'
         ).order_by('-submitted_at', '-id')
+
+        if not is_admin(request.user):
+            # Form owners analyse their own surveys; review answers belong to HR
+            evals_qs = evals_qs.filter(assignment__cycle__code__startswith=SURVEY_CYCLE_PREFIX)
 
         submitted_evals = [e for e in evals_qs if e.status == 'SUBMITTED']
         total_submissions = len(submitted_evals)
@@ -365,7 +383,7 @@ class FormReportDetailView(APIView):
         })
 
 class ReportSnapshotCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsManager]
 
     def post(self, request):
         cycle_id = request.data.get('cycle_id')
@@ -447,11 +465,19 @@ class UserDataReportView(APIView):
 
         # 2. Evaluations Received / Final Results
         results_qs = EvaluationResult.objects.filter(evaluatee=target_user).select_related('cycle').prefetch_related('competency_scores__competency').order_by('-cycle__start_date')
+        if target_user.id == request.user.id and not is_admin(request.user):
+            # Nothing about a review cycle is shown to the employee before it is published
+            results_qs = results_qs.filter(status__in=RELEASED_STATUSES)
         results_data = []
         all_competency_scores = {}
+        hidden_by_cycle = {}
         for r in results_qs:
             c_scores = []
+            hidden = hidden_groups(request.user, r.cycle, target_user.id)
+            hidden_by_cycle[r.cycle_id] = hidden
             for cs in r.competency_scores.all():
+                if cs.relationship_type in hidden:
+                    continue
                 c_name = cs.competency.name if cs.competency else "General"
                 score_val = float(cs.avg_score) if cs.avg_score is not None else 0.0
                 c_scores.append({
@@ -494,8 +520,13 @@ class UserDataReportView(APIView):
             status='SUBMITTED'
         ).select_related('assignment__cycle', 'assignment__form').order_by('-submitted_at')
 
+        if target_user.id == request.user.id and not is_admin(request.user):
+            received_evals = received_evals.filter(assignment__cycle_id__in=results_qs.values('cycle_id'))
+
         feedback_list = []
         for ev in received_evals[:20]:
+            if ev.assignment.relationship_type in hidden_by_cycle.get(ev.assignment.cycle_id, ()):
+                continue
             if ev.overall_comment or ev.strengths or ev.improvements:
                 feedback_list.append({
                     "id": ev.id,
@@ -508,6 +539,9 @@ class UserDataReportView(APIView):
                     "comment": ev.overall_comment,
                     "submitted_at": ev.submitted_at.isoformat() if ev.submitted_at else None,
                 })
+                if is_identity_hidden(request.user, ev.assignment):
+                    # An individual score or time could tell the reader who wrote it
+                    feedback_list[-1].update(id=None, score=None, submitted_at=None)
 
         # 4. Completed Evaluations Given (Evaluator duty)
         given_evals = Evaluation.objects.filter(
