@@ -18,16 +18,25 @@ class EvaluationFormAPITests(TestCase):
             )
 
         # Standard user
-        self.regular_user = User.objects.filter(is_superuser=False, is_staff=False).first()
-        if not self.regular_user:
-            self.regular_user = User.objects.create_user(
-                username='regular_test_user',
-                email='regular_test_user@example.com',
-                password='Password123!'
-            )
+        # A fresh account without roles: an existing one could be HR or a manager
+        self.regular_user = User.objects.create_user(
+            username='regular_test_user',
+            email='regular_test_user@example.com',
+            password='Password123!'
+        )
 
         self.eval_type = EvaluationType.objects.first()
         self.scale = RatingScale.objects.first()
+
+        # A published form of the admin's, so the tests do not depend on what the database holds
+        self.public_form = EvaluationForm.objects.create(
+            code='TEST-PUBLIC-FORM', name='Public test form', evaluation_type=self.eval_type,
+            status='PUBLISHED', created_by=self.admin)
+        section = FormSection.objects.create(form=self.public_form, title='Section', weight=100)
+        FormQuestion.objects.create(section=section, question_text='Rate us', question_type='RATING',
+                                    scale=self.scale, is_required=True)
+        FormQuestion.objects.create(section=section, question_text='Comments', question_type='TEXT',
+                                    is_required=False, is_scored=False)
 
     def test_list_forms(self):
         self.client.force_authenticate(user=self.admin)
@@ -190,8 +199,8 @@ class EvaluationFormAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         user_form_id = response.data['id']
 
-        # 2. Regular user CANNOT delete or modify an admin-created form (e.g. form 1)
-        res_del = self.client.delete('/api/v1/forms/1/')
+        # 2. Regular user CANNOT delete or modify an admin-created form
+        res_del = self.client.delete(f'/api/v1/forms/{self.public_form.id}/')
         self.assertEqual(res_del.status_code, status.HTTP_403_FORBIDDEN)
 
         # 3. Clean up user's own form
@@ -201,9 +210,9 @@ class EvaluationFormAPITests(TestCase):
     def test_public_form_detail_and_submit_by_guest(self):
         # 1. Fetch form 1 as a guest without authentication
         self.client.logout()
-        res = self.client.get('/api/v1/public/forms/1/')
+        res = self.client.get(f'/api/v1/public/forms/{self.public_form.id}/')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        self.assertEqual(res.data['id'], 1)
+        self.assertEqual(res.data['id'], self.public_form.id)
         self.assertFalse(res.data['respondent_info']['is_authenticated'])
         self.assertGreater(len(res.data['sections']), 0)
 
@@ -231,7 +240,7 @@ class EvaluationFormAPITests(TestCase):
             'answers': answers
         }
 
-        submit_res = self.client.post('/api/v1/public/forms/1/submit/', submit_payload, format='json')
+        submit_res = self.client.post(f'/api/v1/public/forms/{self.public_form.id}/submit/', submit_payload, format='json')
         self.assertEqual(submit_res.status_code, status.HTTP_201_CREATED)
         self.assertTrue(submit_res.data['success'])
         self.assertEqual(submit_res.data['status'], 'SUBMITTED')
@@ -240,7 +249,7 @@ class EvaluationFormAPITests(TestCase):
     def test_public_form_detail_and_submit_by_authenticated_user(self):
         # Authenticate as regular user
         self.client.force_authenticate(user=self.regular_user)
-        res = self.client.get('/api/v1/public/forms/1/')
+        res = self.client.get(f'/api/v1/public/forms/{self.public_form.id}/')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertTrue(res.data['respondent_info']['is_authenticated'])
         self.assertEqual(res.data['respondent_info']['id'], self.regular_user.id)
@@ -265,7 +274,7 @@ class EvaluationFormAPITests(TestCase):
             'strengths': 'High teamwork',
             'answers': answers
         }
-        submit_res = self.client.post('/api/v1/public/forms/1/submit/', submit_payload, format='json')
+        submit_res = self.client.post(f'/api/v1/public/forms/{self.public_form.id}/submit/', submit_payload, format='json')
         self.assertEqual(submit_res.status_code, status.HTTP_201_CREATED)
         self.assertTrue(submit_res.data['success'])
         self.assertEqual(submit_res.data['status'], 'SUBMITTED')

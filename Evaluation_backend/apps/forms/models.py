@@ -44,6 +44,8 @@ class RatingScaleLevel(models.Model, OracleEmptyStringCleanMixin):
     class Meta:
         managed = False
         db_table = 'rating_scale_levels'
+        # Oracle returns rows in no fixed order unless asked
+        ordering = ['sort_order', 'id']
 
 class RatingBand(models.Model, OracleEmptyStringCleanMixin):
     id = models.BigAutoField(primary_key=True)
@@ -114,6 +116,8 @@ class FormSection(models.Model, OracleEmptyStringCleanMixin):
     class Meta:
         managed = False
         db_table = 'form_sections'
+        # Oracle returns rows in no fixed order unless asked
+        ordering = ['sort_order', 'id']
 
     def __str__(self):
         return f"{self.title} (Order: {self.sort_order})"
@@ -145,6 +149,8 @@ class FormQuestion(models.Model, OracleEmptyStringCleanMixin):
     class Meta:
         managed = False
         db_table = 'form_questions'
+        # Oracle returns rows in no fixed order unless asked
+        ordering = ['sort_order', 'id']
 
     def __str__(self):
         return f"Q{self.id}: {self.question_text[:50]}"
@@ -164,6 +170,8 @@ class QuestionOption(models.Model, OracleEmptyStringCleanMixin):
     class Meta:
         managed = False
         db_table = 'question_options'
+        # Oracle returns rows in no fixed order unless asked
+        ordering = ['sort_order', 'id']
 
     def __str__(self):
         return f"Opt {self.id}: {self.label}"

@@ -26,7 +26,7 @@ from apps.evaluations.services.anonymity import hidden_groups, is_identity_hidde
 from apps.cycles.models import EvaluationCycle
 from apps.forms.models import EvaluationForm, FormSection, FormQuestion, QuestionOption
 from apps.evaluations.models import Evaluation, EvaluationAssignment, EvaluationAnswer
-from apps.accounts.models import User
+from apps.accounts.models import ADMIN_ROLE_CODES, User
 
 from apps.common.permissions import IsManager
 from apps.results.services import RELEASED_STATUSES
@@ -294,7 +294,7 @@ class FormReportDetailView(APIView):
                     "is_required": q.is_required,
                     "is_scored": q.is_scored,
                     "weight": float(q.weight),
-                    "answers_count": all_answers.count(),
+                    "answers_count": all_answers.values('evaluation_id').distinct().count(),
                     "average_rating": q_avg,
                     "na_count": na_count,
                     "rating_counts": rating_counts,
@@ -414,7 +414,7 @@ class UserDataReportView(APIView):
             is_admin_user = (
                 request.user.is_superuser or
                 request.user.is_staff or
-                request.user.has_any_role(['SUPER_ADMIN', 'ADMIN', 'HR_ADMIN', 'DEPT_HEAD'])
+                request.user.has_any_role(ADMIN_ROLE_CODES)
             )
             if request.user.id != target_user.id and not is_admin_user:
                 return Response(

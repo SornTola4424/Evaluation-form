@@ -139,7 +139,15 @@ class EvaluationCycleDetailView(APIView):
         except EvaluationCycle.DoesNotExist:
             raise NotFound("Evaluation cycle not found")
 
+        # Oracle cascades a cycle's delete to its assignments, evaluations, answers,
+        # results and appeals: once people have been assigned, only closing is safe.
+        if cycle.assignments.exists():
+            raise ValidationError(
+                "This cycle already has evaluations, so it cannot be deleted. Close it instead."
+            )
+        cycle_id = cycle.id
         cycle.delete()
+        log_action(request, 'DELETE_CYCLE', 'CYCLE', cycle_id, name=cycle.name)
         return Response({"success": True, "message": "Evaluation cycle deleted successfully"})
 
 class CycleGenerateAssignmentsView(APIView):

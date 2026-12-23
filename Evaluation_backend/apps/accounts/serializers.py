@@ -101,15 +101,11 @@ class UserRegisterSerializer(serializers.ModelSerializer):
         user.is_active = True
         user.save()
 
-        # Assign default University role based on user_type (TEACHER or STUDENT)
-        try:
-            from apps.accounts.models import Role, UserRole
-            target_code = 'TEACHER' if user.user_type == 'TEACHER' else 'STUDENT'
-            role_obj = Role.objects.filter(code=target_code).first()
-            if role_obj:
-                UserRole.objects.get_or_create(user=user, role=role_obj)
-        except Exception:
-            pass
+        # Teachers and students are told apart by user_type; everyone who signs up can
+        # evaluate and be evaluated, like accounts that HR creates.
+        from apps.accounts.models import DEFAULT_ROLE_CODES, Role, UserRole
+        for role in Role.objects.filter(code__in=DEFAULT_ROLE_CODES):
+            UserRole.objects.get_or_create(user=user, role=role)
 
         return user
 

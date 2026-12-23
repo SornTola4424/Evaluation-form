@@ -71,7 +71,7 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { t } = useLanguage();
   const isAdmin = isAdminUser(user);
-  const isManager = isAdmin || Boolean(user?.has_team) || user?.user_type === "TEACHER" || Boolean(user?.roles?.some((r) => r === "MANAGER" || r === "TEACHER"));
+  const isManager = isAdmin || Boolean(user?.has_team) || user?.user_type === "TEACHER" || Boolean(user?.roles?.some((r) => r === "MANAGER"));
 
   const mine = useQuery<Assignment[]>({ queryKey: ["my-evaluations"], queryFn: () => load("evaluations/my/") });
   const results = useQuery<Result[]>({ queryKey: ["my-results"], queryFn: () => load("results/my/") });

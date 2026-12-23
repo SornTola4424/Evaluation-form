@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth, useLanguage } from "@/app/providers";
-import { roleLabel } from "@/lib/labels";
+import { DEFAULT_ROLES, roleLabel } from "@/lib/labels";
 import { UserAvatar } from "@/components/ui/avatar";
 
 interface AdminUser {
@@ -93,7 +93,8 @@ const emptyForm: UserFormState = {
   is_active: true,
   is_staff: false,
   is_superuser: false,
-  role_codes: ["STUDENT"],
+  // The roles HR-created accounts get by default (the backend has no STUDENT role)
+  role_codes: [...DEFAULT_ROLES],
   org_unit_id: "",
   position_id: "",
   manager_id: "",
@@ -785,7 +786,7 @@ export default function AdminUsersPage() {
                           onChange={() => toggleRole(r.code)}
                           className="rounded text-blue-600"
                         />
-                        <span className="truncate">{r.code}</span>
+                        <span className="truncate">{roleName(r.code)}</span>
                       </label>
                     );
                   })}

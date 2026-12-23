@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from drf_spectacular.utils import extend_schema
 
+from apps.common.permissions import is_system_admin
 from .models import SystemSetting, AuditLog
 from .services import log_action
 from .serializers import SystemSettingSerializer, AuditLogSerializer
@@ -23,7 +24,7 @@ class SystemSettingsView(APIView):
         return Response(SystemSettingSerializer(settings, many=True).data)
 
     def patch(self, request):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_system_admin(request.user):
             raise PermissionDenied("Only administrators can modify system settings")
 
         key = request.data.get('setting_key')
@@ -54,7 +55,7 @@ class AuditLogsListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not is_system_admin(request.user):
             raise PermissionDenied("Only administrators can view audit logs")
 
         logs = AuditLog.objects.select_related('actor').all()[:100]

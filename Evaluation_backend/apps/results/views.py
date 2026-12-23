@@ -21,7 +21,7 @@ from apps.cycles.models import SURVEY_CYCLE_PREFIX, EvaluationCycle, EvaluationT
 from apps.organization.models import OrgUnit, Position, UserOrgMembership
 from apps.forms.models import EvaluationForm, RatingScale, Competency
 from apps.evaluations.models import EvaluationAssignment, Evaluation, AssignmentStatus, EvaluationStatus
-from apps.accounts.models import User
+from apps.accounts.models import ADMIN_ROLE_CODES, User
 from apps.notifications.models import Notification
 from .serializers import (
     EvaluationResultListSerializer,
@@ -168,7 +168,7 @@ class AppealResultView(APIView):
             name = result.evaluatee.get_full_name() or result.evaluatee.username
             hr_users = User.objects.filter(is_active=True).filter(
                 Q(is_staff=True) | Q(is_superuser=True)
-                | Q(user_roles__role__code__in=['SUPER_ADMIN', 'HR_ADMIN', 'ADMIN'])
+                | Q(user_roles__role__code__in=ADMIN_ROLE_CODES)
             ).values_list('id', flat=True)
             for user_id in set(hr_users):
                 Notification.objects.create(

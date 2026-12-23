@@ -160,9 +160,9 @@ test('1. HR sets up the department, staff and a form with every question type', 
       role_codes: [role],
     });
   // No MANAGER role: having staff is enough to get the Team Reports menu
-  managerUserId = (await staff(managerLogin, 'Manager', 'EVALUATEE')).id;
-  employeeUserId = (await staff(employeeLogin, 'Employee', 'EVALUATEE', managerUserId)).id;
-  for (const [n, login] of peerLogins.entries()) await staff(login, `Peer${n + 1}`, 'EVALUATEE', managerUserId);
+  managerUserId = (await staff(managerLogin, 'Manager', 'STAFF')).id;
+  employeeUserId = (await staff(employeeLogin, 'Employee', 'STAFF', managerUserId)).id;
+  for (const [n, login] of peerLogins.entries()) await staff(login, `Peer${n + 1}`, 'STAFF', managerUserId);
 
   const type = (await api(admin, 'GET', '/evaluation-types/')).body[0];
   const scale = (await api(admin, 'GET', '/rating-scales/')).body.find((s: { code: string }) => s.code === 'LIKERT_5');

@@ -45,7 +45,7 @@ class AccountsAuthTestCase(TestCase):
         response = self.client.get('/api/v1/users/me/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['username'], 'admin')
-        self.assertIn('SUPER_ADMIN', response.data['roles'])
+        self.assertIn('HR', response.data['roles'])
 
     def test_oracle_error_translation_handler(self):
         from apps.common.exceptions import parse_oracle_error

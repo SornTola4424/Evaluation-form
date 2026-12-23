@@ -256,6 +256,10 @@ class AnswerBatchItemSerializer(serializers.Serializer):
     question_id = serializers.IntegerField()
     rating_value = serializers.DecimalField(max_digits=6, decimal_places=2, required=False, allow_null=True)
     option_id = serializers.IntegerField(required=False, allow_null=True)
+    # MULTI_CHOICE: every option ticked. Each one is stored as its own answer row.
+    option_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, allow_null=True, allow_empty=True
+    )
     text_value = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     number_value = serializers.DecimalField(max_digits=15, decimal_places=4, required=False, allow_null=True)
     bool_value = serializers.BooleanField(required=False, allow_null=True, default=None)

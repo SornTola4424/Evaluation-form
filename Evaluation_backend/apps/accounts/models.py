@@ -31,6 +31,16 @@ class UserManager(BaseUserManager):
 
         return self.create_user(username, email, password, **extra_fields)
 
+# The only three roles. Teachers and students are told apart by user_type, not by role.
+HR = 'HR'            # runs the system: users, forms, cycles, results, reports, settings
+MANAGER = 'MANAGER'  # reviews and approves their team
+STAFF = 'STAFF'      # fills in evaluations, sees their own results
+ROLE_CODES = (HR, MANAGER, STAFF)
+ADMIN_ROLE_CODES = (HR,)
+# Role every new account gets unless HR chooses others
+DEFAULT_ROLE_CODES = (STAFF,)
+
+
 class Gender(models.TextChoices):
     MALE = 'MALE', 'Male'
     FEMALE = 'FEMALE', 'Female'
@@ -161,7 +171,7 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
         if self.is_superuser:
             return True
         return RolePermission.objects.filter(
-            role__userrole__user_id=self.id,
+            role__user_roles__user_id=self.id,
             permission__code=perm_code
         ).exists()
 

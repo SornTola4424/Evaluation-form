@@ -32,9 +32,8 @@ export interface NavGroup {
 export function navigationFor(user: UserProfile | null): NavGroup[] {
   const roles = user?.roles || [];
   const isAdmin = isAdminUser(user);
-  const isTeacher = user?.user_type === "TEACHER" || roles.includes("TEACHER");
-  const isSystemAdmin =
-    user?.is_superuser || user?.is_staff || roles.includes("SUPER_ADMIN") || roles.includes("ADMIN");
+  const isTeacher = user?.user_type === "TEACHER";
+  const isSystemAdmin = isAdmin;
 
   const team: NavItem[] =
     isAdmin || isTeacher || user?.has_team || roles.includes("MANAGER")

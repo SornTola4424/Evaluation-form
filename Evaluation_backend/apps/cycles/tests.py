@@ -15,13 +15,12 @@ class EvaluationCycleAPITests(TestCase):
                 password='Password123!'
             )
 
-        self.regular_user = User.objects.filter(is_superuser=False, is_staff=False).first()
-        if not self.regular_user:
-            self.regular_user = User.objects.create_user(
-                username='regular_cycles_user',
-                email='regular_cycles_user@example.com',
-                password='Password123!'
-            )
+        # A fresh account without roles: an existing one could be HR or a manager
+        self.regular_user = User.objects.create_user(
+            username='regular_cycles_user',
+            email='regular_cycles_user@example.com',
+            password='Password123!'
+        )
 
         self.eval_type = EvaluationType.objects.first()
         self.period = AcademicPeriod.objects.first()

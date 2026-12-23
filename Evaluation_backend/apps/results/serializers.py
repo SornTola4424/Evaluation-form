@@ -267,7 +267,7 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
                     'competency_name': q.competency.name if q.competency else None,
                     'scores': [],
                     'na_count': 0,
-                    'response_count': 0,
+                    'responders': set(),
                     'dist_counts': {},
                     'text_responses': [],
                 }
@@ -276,7 +276,8 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
                 bucket['na_count'] += 1
                 continue
 
-            bucket['response_count'] += 1
+            # A multiple-choice answer has one row per ticked option: count the person once
+            bucket['responders'].add(ans.evaluation_id)
             score_val = None
             if ans.rating_value is not None:
                 score_val = float(ans.rating_value)
@@ -320,7 +321,7 @@ class EvaluationResultDetailSerializer(serializers.ModelSerializer):
                 'question_type': item['question_type'],
                 'section_title': item['section_title'],
                 'competency_name': item['competency_name'],
-                'response_count': item['response_count'],
+                'response_count': len(item['responders']),
                 'na_count': item['na_count'],
                 'avg_score': avg_score,
                 'distribution': distribution,

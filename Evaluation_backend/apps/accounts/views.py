@@ -9,7 +9,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from apps.audit.services import log_action
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
-from apps.accounts.models import User, UserAvatar
+from apps.accounts.models import ROLE_CODES, User, UserAvatar, DEFAULT_ROLE_CODES
 from apps.accounts.serializers import (
     CustomTokenObtainPairSerializer,
     UserProfileSerializer,
@@ -173,10 +173,8 @@ class AdminUserMetaView(APIView):
         from apps.organization.models import OrgUnit, Position
         from apps.accounts.serializers import RoleSerializer
 
-        roles = RoleSerializer(
-            Role.objects.filter(code__in=['ADMIN', 'TEACHER', 'STUDENT']).order_by('code'),
-            many=True
-        ).data
+        # Every role in the ROLES table can be granted (teachers and students are told apart by user_type)
+        roles = RoleSerializer(sorted(Role.objects.filter(code__in=ROLE_CODES), key=lambda r: ROLE_CODES.index(r.code)), many=True).data
         org_units = list(OrgUnit.objects.filter(is_active=True).order_by('name').values('id', 'code', 'name', 'unit_type'))
         positions = list(Position.objects.filter(is_active=True).order_by('title').values('id', 'code', 'title'))
         managers = list(User.objects.filter(is_active=True).order_by('first_name', 'last_name').values('id', 'username', 'first_name', 'last_name', 'email'))
@@ -212,6 +210,8 @@ class AdminUserListCreateView(APIView):
                 Q(email__icontains=search) |
                 Q(first_name__icontains=search) |
                 Q(last_name__icontains=search) |
+                Q(first_name_km__icontains=search) |
+                Q(last_name_km__icontains=search) |
                 Q(employee_code__icontains=search)
             )
 
@@ -281,7 +281,7 @@ class AdminUserListCreateView(APIView):
                     if role_obj:
                         UserRole.objects.get_or_create(user=user, role=role_obj, defaults={'granted_by': request.user})
             else:
-                for code in ('EVALUATEE', 'EVALUATOR'):
+                for code in DEFAULT_ROLE_CODES:
                     role_obj = Role.objects.filter(code=code).first()
                     if role_obj:
                         UserRole.objects.get_or_create(user=user, role=role_obj, defaults={'granted_by': request.user})

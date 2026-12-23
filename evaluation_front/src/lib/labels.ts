@@ -10,16 +10,17 @@ const RELATIONSHIPS: Record<string, [string, string]> = {
   EXTERNAL: ["Survey", "ស្ទង់មតិ"],
 };
 
+// The only three roles. Teachers and students are told apart by user_type, not by role.
 const ROLES: Record<string, [string, string]> = {
-  SUPER_ADMIN: ["System admin", "អ្នកគ្រប់គ្រងប្រព័ន្ធ"],
-  ADMIN: ["Admin", "អ្នកគ្រប់គ្រងប្រព័ន្ធ"],
-  HR_ADMIN: ["HR", "ធនធានមនុស្ស"],
+  HR: ["HR", "ធនធានមនុស្ស"],
   MANAGER: ["Manager", "អ្នកគ្រប់គ្រង"],
-  EVALUATOR: ["Evaluator", "អ្នកវាយតម្លៃ"],
-  EVALUATEE: ["Employee", "បុគ្គលិក"],
-  TEACHER: ["Teacher", "គ្រូ"],
-  STUDENT: ["Student", "សិស្សនិស្សិត"],
+  STAFF: ["Staff", "បុគ្គលិក"],
 };
+
+/** Roles that open the admin pages (users, cycles, results, reports, system settings). */
+export const ADMIN_ROLES = ["HR"];
+/** Role every new account starts with. */
+export const DEFAULT_ROLES = ["STAFF"];
 
 const STATUSES: Record<string, [string, string, string]> = {
   // cycles
@@ -74,5 +75,5 @@ export const isAdminUser = (
   Boolean(
     user?.is_superuser ||
       user?.is_staff ||
-      user?.roles?.some((role) => ["SUPER_ADMIN", "ADMIN", "HR_ADMIN"].includes(role))
+      user?.roles?.some((role) => ADMIN_ROLES.includes(role))
   );

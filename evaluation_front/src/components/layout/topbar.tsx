@@ -76,7 +76,7 @@ export function Topbar({ onMenuOpen }: { onMenuOpen: () => void }) {
   const roles = user?.roles || [];
   const roleLabel = isAdminUser(user)
     ? t("Admin", "អ្នកគ្រប់គ្រង")
-    : user?.user_type === "TEACHER" || roles.includes("TEACHER")
+    : user?.user_type === "TEACHER"
       ? t("Teacher", "គ្រូបង្រៀន")
       : user?.has_team || roles.includes("MANAGER")
         ? t("Manager", "អ្នកគ្រប់គ្រងក្រុម")

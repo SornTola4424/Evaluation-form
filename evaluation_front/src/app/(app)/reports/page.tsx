@@ -20,7 +20,7 @@ import {
   User as UserNavIcon,
 } from "lucide-react";
 import { useAuth, useLanguage } from "@/app/providers";
-import { relationshipLabel, statusLabel } from "@/lib/labels";
+import { isAdminUser, relationshipLabel, statusLabel } from "@/lib/labels";
 import {
   BarChart,
   Bar,
@@ -199,13 +199,7 @@ function ReportsContent() {
   const urlFormId = searchParams.get("form_id");
 
   const { user } = useAuth();
-  const userRoles = user?.roles || [];
-  const isAdmin = Boolean(
-    user?.is_superuser ||
-    user?.is_staff ||
-    userRoles.includes("SUPER_ADMIN") ||
-    userRoles.includes("HR_ADMIN")
-  );
+  const isAdmin = isAdminUser(user);
 
   const [activeTab, setActiveTab] = useState<"FORMS" | "CYCLES" | "GRADES">("FORMS");
   const [reportScope, setReportScope] = useState<"ALL" | "MINE">("ALL");

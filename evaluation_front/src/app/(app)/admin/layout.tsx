@@ -5,8 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { useAuth, useLanguage } from "@/app/providers";
-
-const ADMIN_ROLES = ["SUPER_ADMIN", "ADMIN", "HR_ADMIN"];
+import { isAdminUser } from "@/lib/labels";
 
 // Hides admin screens from other users. The API enforces the same rule itself.
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -25,8 +24,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  const isAdmin =
-    user?.is_superuser || user?.is_staff || user?.roles?.some((role) => ADMIN_ROLES.includes(role));
+  const isAdmin = isAdminUser(user);
   if (isAdmin) return <>{children}</>;
 
   return (

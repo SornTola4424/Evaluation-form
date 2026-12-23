@@ -89,6 +89,8 @@ interface FormDetail {
 interface AnswerState {
   rating_value?: number | null;
   option_id?: number | null;
+  // MULTI_CHOICE: every ticked option
+  option_ids?: number[];
   text_value?: string;
   number_value?: number | null;
   bool_value?: boolean | null;
@@ -197,6 +199,7 @@ export default function PublicServeFormPage() {
       if (
         (a.rating_value !== undefined && a.rating_value !== null) ||
         (a.option_id !== undefined && a.option_id !== null) ||
+        (a.option_ids !== undefined && a.option_ids.length > 0) ||
         (a.text_value && a.text_value.trim().length > 0) ||
         (a.number_value !== undefined && a.number_value !== null) ||
         (a.bool_value !== undefined && a.bool_value !== null) ||
@@ -236,6 +239,7 @@ export default function PublicServeFormPage() {
       const hasValue =
         (a.rating_value !== undefined && a.rating_value !== null) ||
         (a.option_id !== undefined && a.option_id !== null) ||
+        (a.option_ids !== undefined && a.option_ids.length > 0) ||
         (a.text_value && a.text_value.trim().length > 0) ||
         (a.number_value !== undefined && a.number_value !== null) ||
         (a.bool_value !== undefined && a.bool_value !== null) ||
@@ -280,6 +284,7 @@ export default function PublicServeFormPage() {
         question_id: Number(qId),
         rating_value: val.is_not_applicable ? null : val.rating_value,
         option_id: val.is_not_applicable ? null : val.option_id,
+        option_ids: val.is_not_applicable ? [] : val.option_ids || [],
         text_value: val.is_not_applicable ? null : val.text_value,
         number_value: val.is_not_applicable ? null : val.number_value,
         bool_value: val.is_not_applicable ? null : val.bool_value,
@@ -834,7 +839,8 @@ export default function PublicServeFormPage() {
                             {q.question_type === "MULTI_CHOICE" && (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 {q.options?.map((opt) => {
-                                  const isSelected = ans.option_id === opt.id;
+                                  const selectedIds = ans.option_ids || [];
+                                  const isSelected = selectedIds.includes(opt.id);
                                   const optLabel =
                                     locale === "km" && opt.label_km ? opt.label_km : opt.label;
                                   return (
@@ -851,7 +857,10 @@ export default function PublicServeFormPage() {
                                         checked={isSelected}
                                         onChange={(e) =>
                                           handleAnswerChange(q.id, {
-                                            option_id: e.target.checked ? opt.id : null,
+                                            option_id: null,
+                                            option_ids: e.target.checked
+                                              ? [...selectedIds, opt.id]
+                                              : selectedIds.filter((id) => id !== opt.id),
                                           })
                                         }
                                         className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"

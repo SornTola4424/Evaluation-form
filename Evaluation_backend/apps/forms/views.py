@@ -28,23 +28,34 @@ from .serializers import (
     CreateQuestionSerializer,
     FormQuestionSerializer
 )
-from apps.accounts.models import User
+from apps.accounts.models import ADMIN_ROLE_CODES, User
 from apps.cycles.models import EvaluationCycle, EvaluationType, CycleForm, RelationshipType, survey_cycle_code
 from apps.evaluations.models import (
     EvaluationAssignment,
     Evaluation,
     EvaluationAnswer,
+    EvaluationSectionScore,
     AssignmentStatus,
     EvaluationStatus
 )
 from apps.evaluations.services.oracle_procs import OracleEvaluationProcs
 from apps.evaluations.services.validation import validate_answers
+from apps.evaluations.services.answers import answer_rows
 from apps.evaluations.serializers import EvaluationSaveAnswersSerializer
+
+IN_USE = "{} cannot be deleted: it already has answers or is used in a review cycle."
+
+
+def ensure_unused(what, *querysets):
+    """Answers and cycles point at forms, sections and questions; Oracle would refuse the delete."""
+    if any(qs.exists() for qs in querysets):
+        raise ValidationError(IN_USE.format(what))
+
 
 def is_admin(user):
     if user.is_staff or user.is_superuser:
         return True
-    if hasattr(user, 'has_any_role') and user.has_any_role(['SUPER_ADMIN', 'HR_ADMIN']):
+    if hasattr(user, 'has_any_role') and user.has_any_role(ADMIN_ROLE_CODES):
         return True
     return False
 
@@ -170,6 +181,8 @@ class EvaluationFormDetailView(APIView):
         if not (is_admin(request.user) or form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can delete this form")
 
+        ensure_unused("This form", CycleForm.objects.filter(form=form),
+                      EvaluationAssignment.objects.filter(form=form))
         form.delete()
         return Response({"success": True, "message": "Evaluation form deleted successfully"})
 
@@ -205,6 +218,8 @@ class FormSectionDetailView(APIView):
             raise NotFound("Section not found")
         if not (is_admin(request.user) or section.form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can delete form sections")
+        ensure_unused("This section", EvaluationAnswer.objects.filter(question__section=section),
+                      EvaluationSectionScore.objects.filter(section=section))
         section.delete()
         return Response({"success": True, "message": "Section deleted successfully"})
 
@@ -235,6 +250,7 @@ class FormQuestionDetailView(APIView):
             raise NotFound("Question not found")
         if not (is_admin(request.user) or question.section.form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can delete questions")
+        ensure_unused("This question", EvaluationAnswer.objects.filter(question=question))
         question.delete()
         return Response({"success": True, "message": "Question deleted successfully"})
 
@@ -347,20 +363,16 @@ class PublicFormSubmitView(APIView):
         due_date = getattr(cycle, 'evaluator_deadline', None) or (now.date() + timezone.timedelta(days=30))
 
         with transaction.atomic():
-            # Determine Evaluator (Authenticated User or Guest)
-            # Create a dedicated respondent evaluator record for each submission to ensure
-            # separate assignments, prevent constraint conflicts, and link directly to this form.
+            # Who answers: a signed-in person answers as themselves, once; a guest gets a
+            # throwaway EXTERNAL account so that each guest answer stays separate.
             if request.user and request.user.is_authenticated:
-                uname = f"{request.user.username}_{uuid.uuid4().hex[:8]}"
-                email = f"{request.user.username}.sub.{uuid.uuid4().hex[:6]}@eval.local"
-                evaluator = User.objects.create_user(
-                    username=uname,
-                    email=email,
-                    password=f"UserPass_{uuid.uuid4().hex[:12]}!",
-                    user_type=request.user.user_type,
-                    first_name=request.user.first_name or request.user.username,
-                    last_name=request.user.last_name or "",
-                )
+                if request.user.id == evaluatee.id:
+                    raise ValidationError("You cannot answer your own survey.")
+                if EvaluationAssignment.objects.filter(
+                    cycle=cycle, evaluatee=evaluatee, evaluator=request.user
+                ).exists():
+                    raise ValidationError("You have already answered this survey.")
+                evaluator = request.user
                 rel_type = RelationshipType.PEER
                 display_evaluator_name = request.user.get_full_name() or request.user.username
             else:
@@ -412,23 +424,8 @@ class PublicFormSubmitView(APIView):
                 q_id = ans.get('question_id')
                 if not q_id:
                     continue
-                text_val = ans.get('text_value')
-                if text_val is not None and not str(text_val).strip():
-                    text_val = None
-
-                EvaluationAnswer.objects.create(
-                    evaluation=evaluation,
-                    question_id=q_id,
-                    rating_value=ans.get('rating_value'),
-                    option_id=ans.get('option_id'),
-                    text_value=text_val,
-                    number_value=ans.get('number_value'),
-                    bool_value=ans.get('bool_value'),
-                    date_value=ans.get('date_value'),
-                    comment_text=ans.get('comment_text') or None,
-                    is_not_applicable=bool(ans.get('is_not_applicable', False)),
-                    answered_at=now,
-                )
+                for row in answer_rows(ans, now):
+                    EvaluationAnswer.objects.create(evaluation=evaluation, question_id=q_id, **row)
 
             # Execute PL/SQL submission logic
             OracleEvaluationProcs.submit_evaluation(evaluation.id)

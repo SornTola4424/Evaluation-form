@@ -73,6 +73,8 @@ interface Section {
 interface AnswerRecord {
   rating_value: number | null;
   option_id: number | null;
+  // MULTI_CHOICE: every ticked option (the backend stores one row per option)
+  option_ids: number[];
   text_value: string;
   number_value: number | null;
   bool_value: boolean | null;
@@ -84,6 +86,7 @@ interface AnswerRecord {
 const EMPTY_ANSWER: AnswerRecord = {
   rating_value: null,
   option_id: null,
+  option_ids: [],
   text_value: "",
   number_value: null,
   bool_value: null,
@@ -107,8 +110,9 @@ function isAnswered(questionType: string, a?: AnswerRecord) {
     case "RATING":
       return a.rating_value !== null;
     case "SINGLE_CHOICE":
-    case "MULTI_CHOICE":
       return a.option_id !== null;
+    case "MULTI_CHOICE":
+      return a.option_ids.length > 0;
     case "YES_NO":
       return a.bool_value !== null;
     case "NUMBER":
@@ -127,6 +131,7 @@ function toPayload(answers: Record<number, AnswerRecord>) {
       question_id: Number(qId),
       rating_value: given.rating_value,
       option_id: given.option_id,
+      option_ids: given.option_ids,
       text_value: given.text_value,
       number_value: given.number_value,
       bool_value: given.bool_value,
@@ -213,9 +218,18 @@ export default function EvaluationRunnerPage() {
     if (evaluation) {
       const initialAnswers: Record<number, AnswerRecord> = {};
       (evaluation.answers || []).forEach((ans) => {
+        // A multiple-choice answer arrives as one row per ticked option: gather them
+        const earlier = initialAnswers[ans.question_id];
+        if (earlier) {
+          if (ans.option_id !== null && !earlier.option_ids.includes(ans.option_id)) {
+            earlier.option_ids.push(ans.option_id);
+          }
+          return;
+        }
         initialAnswers[ans.question_id] = {
           rating_value: ans.rating_value !== null ? Number(ans.rating_value) : null,
           option_id: ans.option_id,
+          option_ids: ans.option_id !== null ? [ans.option_id] : [],
           text_value: ans.text_value || "",
           number_value: ans.number_value !== null ? Number(ans.number_value) : null,
           bool_value: ans.bool_value,
@@ -701,28 +715,51 @@ export default function EvaluationRunnerPage() {
                     </div>
                   )}
 
-                  {/* Choice Question Input */}
+                  {/* Choice Question Input: one option (radio) or several (checkboxes) */}
                   {(q.question_type === "SINGLE_CHOICE" || q.question_type === "MULTI_CHOICE") && (
                     <div className="mt-4 space-y-2">
-                      {(q.options || []).map((opt) => (
-                        <label
-                          key={opt.id}
-                          className={`flex items-center gap-2.5 p-3 rounded-xl border text-sm cursor-pointer ${
-                            currentAns.option_id === opt.id
-                              ? "border-blue-600 bg-blue-50/80 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                              : "border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name={`question-${q.id}`}
-                            checked={currentAns.option_id === opt.id}
-                            disabled={isReadOnly || isNa}
-                            onChange={() => handleAnswerChange(q.id, { option_id: opt.id })}
-                          />
-                          <span>{opt.label}{opt.label_km ? ` / ${opt.label_km}` : ""}</span>
-                        </label>
-                      ))}
+                      {q.question_type === "MULTI_CHOICE" && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {t("Select all that apply", "ជ្រើសរើសទាំងអស់ដែលត្រូវ")}
+                        </p>
+                      )}
+                      {(q.options || []).map((opt) => {
+                        const isMulti = q.question_type === "MULTI_CHOICE";
+                        const isSelected = isMulti
+                          ? currentAns.option_ids.includes(opt.id)
+                          : currentAns.option_id === opt.id;
+                        return (
+                          <label
+                            key={opt.id}
+                            className={`flex items-center gap-2.5 p-3 rounded-xl border text-sm cursor-pointer ${
+                              isSelected
+                                ? "border-blue-600 bg-blue-50/80 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                                : "border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+                            }`}
+                          >
+                            <input
+                              type={isMulti ? "checkbox" : "radio"}
+                              name={`question-${q.id}`}
+                              checked={isSelected}
+                              disabled={isReadOnly || isNa}
+                              onChange={(e) =>
+                                handleAnswerChange(
+                                  q.id,
+                                  isMulti
+                                    ? {
+                                        option_id: null,
+                                        option_ids: e.target.checked
+                                          ? [...currentAns.option_ids, opt.id]
+                                          : currentAns.option_ids.filter((id) => id !== opt.id),
+                                      }
+                                    : { option_id: opt.id, option_ids: [] }
+                                )
+                              }
+                            />
+                            <span>{opt.label}{opt.label_km ? ` / ${opt.label_km}` : ""}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   )}
 

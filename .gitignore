@@ -16,3 +16,6 @@ dist/
 Thumbs.db
 
 oracle-backup.tar.gz
+
+# Local database backups
+backups/

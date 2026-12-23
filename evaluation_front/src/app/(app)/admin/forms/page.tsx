@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth, useLanguage } from "@/app/providers";
-import { statusLabel } from "@/lib/labels";
+import { isAdminUser, statusLabel } from "@/lib/labels";
 
 interface FormItem {
   id: number;
@@ -120,13 +120,7 @@ export default function FormsBuilderPage() {
   const router = useRouter();
   const { user } = useAuth();
   const { t } = useLanguage();
-  const userRoles = user?.roles || [];
-  const isAdmin = Boolean(
-    user?.is_superuser ||
-    user?.is_staff ||
-    userRoles.includes("SUPER_ADMIN") ||
-    userRoles.includes("HR_ADMIN")
-  );
+  const isAdmin = isAdminUser(user);
   const [activeTab, setActiveTab] = useState<"FORMS" | "COMPETENCIES" | "SCALES">("FORMS");
   const [formScope, setFormScope] = useState<"MINE" | "TEMPLATES" | "ALL">("MINE");
   const [forms, setForms] = useState<FormItem[]>([]);
@@ -181,6 +175,19 @@ export default function FormsBuilderPage() {
       if (res.ok) {
         const detail = await res.json();
         setSelectedFormDetail(detail);
+        // Keep the form's card in the list in step after a section or question is added or removed
+        const sections: Array<{ questions?: unknown[] }> = detail.sections || [];
+        setForms((prev) =>
+          prev.map((f) =>
+            f.id === id
+              ? {
+                  ...f,
+                  sections_count: sections.length,
+                  questions_count: sections.reduce((n, s) => n + (s.questions?.length || 0), 0),
+                }
+              : f
+          )
+        );
       }
     } catch {
       toast.error(t("Failed to load form details", "ទាញព័ត៌មានទម្រង់មិនបាន"));

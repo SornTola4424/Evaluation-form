@@ -1,5 +1,5 @@
 from django.core.management.base import BaseCommand
-from apps.accounts.models import User, Role, UserRole
+from apps.accounts.models import HR, User, Role, UserRole
 
 class Command(BaseCommand):
     help = 'Initialize default administrator account'
@@ -23,9 +23,9 @@ class Command(BaseCommand):
             admin_user.save()
             self.stdout.write(self.style.SUCCESS(f'Updated superuser: {admin_user.username}'))
 
-        super_role = Role.objects.filter(code='SUPER_ADMIN').first()
-        if super_role:
-            UserRole.objects.get_or_create(user=admin_user, role=super_role)
-            self.stdout.write(self.style.SUCCESS('Assigned SUPER_ADMIN role.'))
+        hr_role = Role.objects.filter(code=HR).first()
+        if hr_role:
+            UserRole.objects.get_or_create(user=admin_user, role=hr_role)
+            self.stdout.write(self.style.SUCCESS('Assigned HR role.'))
 
         self.stdout.write(self.style.SUCCESS(f'Admin setup complete. Roles: {admin_user.get_role_codes()}'))

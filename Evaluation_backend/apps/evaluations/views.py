@@ -1,5 +1,5 @@
 from django.utils import timezone
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -24,26 +24,39 @@ from .serializers import (
 )
 from .services.oracle_procs import OracleEvaluationProcs
 from .services.validation import ensure_cycle_accepts_answers, validate_answers
+from .services.answers import answer_rows
 
 from apps.organization.models import UserOrgMembership
 from apps.common.permissions import is_university_admin, is_university_teacher
 from apps.audit.services import log_action
 from django.db import models
 
-ANSWER_FIELDS = (
-    'rating_value', 'option_id', 'text_value', 'number_value',
-    'bool_value', 'date_value', 'comment_text',
-)
+
+def ensure_evaluation(asg, started=False):
+    """The assignment's evaluation, created on first use.
+
+    Two requests can arrive together (the dashboard and the list page both load the
+    list), so when the other one has just made it, the unique key on ASSIGNMENT_ID
+    refuses the second insert: take the row it made instead of failing.
+    """
+    try:
+        with transaction.atomic():
+            return Evaluation.objects.create(
+                assignment=asg, status=EvaluationStatus.DRAFT,
+                started_at=timezone.now() if started else None,
+            )
+    except IntegrityError:
+        return Evaluation.objects.get(assignment=asg)
 
 
 def save_answers(evaluation, answers, now):
     for item in answers:
-        values = {field: item.get(field) for field in ANSWER_FIELDS}
-        values['is_not_applicable'] = item.get('is_not_applicable', False)
-        values['answered_at'] = now
-        EvaluationAnswer.objects.update_or_create(
-            evaluation=evaluation, question_id=item['question_id'], defaults=values
-        )
+        # Replace the question's rows: a multiple-choice answer may have gained or lost options.
+        EvaluationAnswer.objects.filter(evaluation=evaluation, question_id=item['question_id']).delete()
+        EvaluationAnswer.objects.bulk_create([
+            EvaluationAnswer(evaluation=evaluation, question_id=item['question_id'], **row)
+            for row in answer_rows(item, now)
+        ])
     return len(answers)
 
 
@@ -116,12 +129,8 @@ class MyEvaluationsListView(APIView):
         asgs = list(qs)
         needed = [asg for asg in asgs if not hasattr(asg, 'evaluation') or getattr(asg, 'evaluation', None) is None]
         if needed:
-            with transaction.atomic():
-                for asg in needed:
-                    Evaluation.objects.create(
-                        assignment=asg,
-                        status=EvaluationStatus.DRAFT,
-                    )
+            for asg in needed:
+                ensure_evaluation(asg)
             asgs = list(qs.all())
 
         serializer = EvaluationAssignmentListSerializer(asgs, many=True)
@@ -161,11 +170,7 @@ class EvaluationDetailView(APIView):
                 not request.user.is_superuser):
                 raise PermissionDenied("You do not have permission to view this evaluation")
 
-            evaluation = Evaluation.objects.create(
-                assignment=asg,
-                status=EvaluationStatus.DRAFT,
-                started_at=timezone.now()
-            )
+            evaluation = ensure_evaluation(asg, started=True)
             evaluation = Evaluation.objects.select_related(
                 'assignment__cycle',
                 'assignment__form',
@@ -283,11 +288,7 @@ class EvaluationSaveAnswersView(APIView):
         if not evaluation:
             asg = EvaluationAssignment.objects.filter(pk=pk).first()
             if asg:
-                evaluation = Evaluation.objects.create(
-                    assignment=asg,
-                    status=EvaluationStatus.DRAFT,
-                    started_at=timezone.now()
-                )
+                evaluation = ensure_evaluation(asg, started=True)
             else:
                 raise NotFound("Evaluation not found")
 
@@ -349,11 +350,7 @@ class EvaluationSubmitView(APIView):
         if not evaluation:
             asg = EvaluationAssignment.objects.filter(pk=pk).first()
             if asg:
-                evaluation = Evaluation.objects.create(
-                    assignment=asg,
-                    status=EvaluationStatus.DRAFT,
-                    started_at=timezone.now()
-                )
+                evaluation = ensure_evaluation(asg, started=True)
             else:
                 raise NotFound("Evaluation not found")
 
