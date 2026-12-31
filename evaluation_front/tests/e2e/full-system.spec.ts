@@ -233,17 +233,12 @@ test('1. HR sets up the departments, positions, all 30 people and a system setti
     await field(modal, 'First Name').fill(p.first);
     await field(modal, 'Last Name').fill(p.last);
     await field(modal, 'Employee Code').fill(`EMP-${String(n).padStart(3, '0')}`);
-    await field(modal, 'User Type').selectOption('STAFF');
+    await field(modal, 'User Type').selectOption(p.role);
     await field(modal, 'Password').fill(PASSWORD);
     await field(modal, 'Department').selectOption({ label: DEPARTMENTS[p.dept].name });
     const title = p.role === 'MANAGER' ? 'Department Manager' : p.level >= 5 ? 'Senior Officer' : 'Officer';
     await field(modal, 'Position').selectOption({ label: title });
     if (p.role === 'STAFF') await field(modal, 'Manager').selectOption({ label: fullName(managerOf(p)) });
-    for (const role of ['HR', 'Manager', 'Staff']) {
-      const box = modal.getByRole('checkbox', { name: role, exact: true });
-      const want = role === (p.role === 'MANAGER' ? 'Manager' : 'Staff');
-      if ((await box.isChecked()) !== want) await box.click();
-    }
     await modal.getByRole('button', { name: 'Create User' }).click();
     await expect(modal).toHaveCount(0);
   };
@@ -263,9 +258,11 @@ test('1. HR sets up the departments, positions, all 30 people and a system setti
   // HR tightens the login lock from 5 wrong passwords to 6... and keeps the rest
   await hr.goto('/admin/settings');
   const box = hr.getByLabel('Wrong passwords before locking');
-  await box.fill('6');
-  await box.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'Save' }).click();
-  await expect(hr.getByText('Setting saved').first()).toBeVisible();
+  if ((await box.inputValue()) !== '6') { // the reset script keeps the settings
+    await box.fill('6');
+    await box.locator('xpath=ancestor::form[1]').getByRole('button', { name: 'Save' }).click();
+    await expect(hr.getByText('Setting saved').first()).toBeVisible();
+  }
 });
 
 test('2. everyone completes their own profile', async () => {
@@ -514,6 +511,7 @@ test('5. Annual Review 2026: every evaluation filled in on screen; one sent back
   await row.getByRole('button', { name: 'Request Revision' }).click();
   await boss.locator('textarea').last().fill('Please add the cash-flow project you led in October.');
   await boss.getByRole('button', { name: 'Return for Revision' }).click();
+  await expect(boss.getByText('Evaluation returned for revision successfully.').first()).toBeVisible();
   await shot(boss, '08-team-reports');
   }
   const vanna = await as(byName('Vanna'));

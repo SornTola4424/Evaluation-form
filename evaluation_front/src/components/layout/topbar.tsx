@@ -80,9 +80,11 @@ export function Topbar({ onMenuOpen }: { onMenuOpen: () => void }) {
       ? t("Teacher", "គ្រូបង្រៀន")
       : user?.has_team || roles.includes("MANAGER")
         ? t("Manager", "អ្នកគ្រប់គ្រងក្រុម")
-        : user?.user_type === "STAFF"
-          ? t("Staff", "បុគ្គលិក")
-          : t("Student", "សិស្សនិស្សិត");
+        : user?.user_type === "STUDENT"
+          ? t("Student", "សិស្សនិស្សិត")
+          : user
+            ? t("Staff", "បុគ្គលិក")
+            : "";
 
   const currentPage = [...navigationFor(user).flatMap((g) => g.items), profileItem].find((item) =>
     isCurrent(item, pathname)

@@ -2,8 +2,9 @@
 Delete every user and every piece of data except the admin account and the system setup.
 
 Kept: the admin user and its roles, ROLES, EVALUATION_TYPES, RATING_SCALES and their levels,
-RATING_BANDS, SYSTEM_SETTINGS, NOTIFICATION_TEMPLATES and Django's own tables.
-Everything else is emptied: users, departments, positions, competencies, forms, cycles,
+RATING_BANDS, SYSTEM_SETTINGS, NOTIFICATION_TEMPLATES and Django's own tables, and COMPETENCIES
+and ACADEMIC_PERIODS, which no screen can create.
+Everything else is emptied: users, departments, positions, forms, cycles,
 evaluations, results, goals, notifications, audit logs...
 
 Back up first. Run:  venv/bin/python khmer_reset_data.py --yes
@@ -21,6 +22,7 @@ from django.db import connection, transaction  # noqa: E402
 KEEP_TABLES = {
     'ROLES', 'EVALUATION_TYPES', 'RATING_SCALES', 'RATING_SCALE_LEVELS', 'RATING_BANDS',
     'SYSTEM_SETTINGS', 'NOTIFICATION_TEMPLATES', 'PERMISSIONS', 'ROLE_PERMISSIONS',
+    'COMPETENCIES', 'ACADEMIC_PERIODS',
 }
 ADMIN_USERNAME = 'admin'
 

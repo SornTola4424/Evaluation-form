@@ -5,7 +5,7 @@ const BACKEND_URL = process.env.BACKEND_INTERNAL_URL || "http://localhost:8000/a
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { username, email, password, first_name, last_name, phone, user_type } = body;
+    const { username, email, password, first_name, last_name, phone } = body;
 
     if (!username || !email || !password) {
       return NextResponse.json(
@@ -24,7 +24,6 @@ export async function POST(request: NextRequest) {
         first_name: first_name || "",
         last_name: last_name || "",
         phone: phone || "",
-        user_type: user_type || "STAFF",
       }),
     });
 

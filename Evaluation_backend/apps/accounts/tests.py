@@ -122,3 +122,17 @@ class AccountsAuthTestCase(TestCase):
         self.assertEqual(get_res.headers['Content-Type'], 'image/png')
         self.assertIn('ETag', get_res.headers)
         self.assertEqual(bytes(get_res.getvalue()), tiny_png)
+
+
+class SignUpTests(TestCase):
+    def test_sign_up_is_always_staff_and_shows_no_invented_department(self):
+        client = APIClient()
+        res = client.post('/api/v1/auth/register/', {
+            'username': 'signup_test', 'email': 'signup_test@example.com', 'password': 'Password123!',
+            'user_type': 'TEACHER', 'role_codes': ['HR'], 'is_staff': True,
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        user = User.objects.get(username='signup_test')
+        self.assertEqual((user.user_type, user.get_role_codes(), user.is_staff), ('STAFF', ['STAFF'], False))
+        self.assertIsNone(user.department)
+        self.assertIsNone(user.position_title)
