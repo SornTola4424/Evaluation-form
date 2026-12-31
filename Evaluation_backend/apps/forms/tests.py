@@ -278,3 +278,39 @@ class EvaluationFormAPITests(TestCase):
         self.assertEqual(submit_res.status_code, status.HTTP_201_CREATED)
         self.assertTrue(submit_res.data['success'])
         self.assertEqual(submit_res.data['status'], 'SUBMITTED')
+
+    def test_empty_form_cannot_be_published(self):
+        self.client.force_authenticate(user=self.regular_user)
+        payload = {'code': 'TEST-EMPTY-FORM', 'name': 'Empty form'}
+        self.assertEqual(self.client.post('/api/v1/forms/', {**payload, 'status': 'PUBLISHED'},
+                                          format='json').status_code, 400)
+        form_id = self.client.post('/api/v1/forms/', payload, format='json').data['id']
+        url = f'/api/v1/forms/{form_id}/'
+        section = self.client.post(f'{url}sections/', {'title': 'S', 'weight': 100}, format='json').data['id']
+        res = self.client.put(url, {'status': 'PUBLISHED'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('at least one question', res.data['error'])
+
+        self.client.post(f'/api/v1/sections/{section}/questions/',
+                         {'question_text': 'Q', 'question_type': 'TEXT'}, format='json')
+        self.assertEqual(self.client.put(url, {'status': 'PUBLISHED'}, format='json').status_code, 200)
+
+    def test_published_form_keeps_its_questions(self):
+        self.client.force_authenticate(user=self.admin)
+        url = f'/api/v1/forms/{self.public_form.id}/'
+        section = self.public_form.sections.first()
+        question = section.questions.first()
+        new_question = {'question_text': 'Late question', 'question_type': 'TEXT'}
+        for res in (
+            self.client.post(f'{url}sections/', {'title': 'Late', 'weight': 10}, format='json'),
+            self.client.post(f'/api/v1/sections/{section.id}/questions/', new_question, format='json'),
+            self.client.delete(f'/api/v1/questions/{question.id}/'),
+            self.client.delete(f'/api/v1/sections/{section.id}/'),
+        ):
+            self.assertEqual(res.status_code, 400)
+            self.assertIn('Unpublish it', res.data['error'])
+
+        # Unpublishing opens it for changes again
+        self.assertEqual(self.client.put(url, {'status': 'DRAFT'}, format='json').status_code, 200)
+        self.assertEqual(self.client.post(f'/api/v1/sections/{section.id}/questions/', new_question,
+                                          format='json').status_code, 201)

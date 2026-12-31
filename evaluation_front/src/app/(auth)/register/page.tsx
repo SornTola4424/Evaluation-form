@@ -9,7 +9,6 @@ import {
   User as UserIcon,
   Mail,
   Phone,
-  Briefcase,
   Eye,
   EyeOff,
   AlertCircle,
@@ -28,11 +27,10 @@ function RegisterForm() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
-  const [userType, setUserType] = useState<"STAFF" | "TEACHER" | "STUDENT" | "EXTERNAL">("STUDENT");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const { locale, t } = useLanguage();
+  const { locale } = useLanguage();
   const isKhmer = locale === "km";
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -57,7 +55,6 @@ function RegisterForm() {
           first_name: firstName,
           last_name: lastName,
           phone,
-          user_type: userType,
         }),
       });
 
@@ -169,41 +166,21 @@ function RegisterForm() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
-                  {isKhmer ? "លេខទូរស័ព្ទ" : "Phone Number"}
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Phone className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="e.g. +855 12 345 678"
-                    className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                  />
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+                {isKhmer ? "លេខទូរស័ព្ទ" : "Phone Number"}
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <Phone className="w-4 h-4" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
-                  {isKhmer ? "ប្រភេទអ្នកប្រើប្រាស់" : "User Role / Type"}
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Briefcase className="w-4 h-4" />
-                  </div>
-                  <select
-                    value={userType}
-                    onChange={(e) => setUserType(e.target.value as typeof userType)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="STUDENT">{t("Student", "សិស្សនិស្សិត")}</option>
-                    <option value="TEACHER">{t("Teacher / Faculty", "គ្រូបង្រៀន")}</option>
-                  </select>
-                </div>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="e.g. +855 12 345 678"
+                  className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                />
               </div>
             </div>
 

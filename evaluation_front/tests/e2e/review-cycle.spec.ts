@@ -169,7 +169,7 @@ test('1. HR sets up the department, staff and a form with every question type', 
   const competencies = (await api(admin, 'GET', '/competencies/')).body;
   const form = await create(admin, '/forms/', {
     code: formCode, name: `Staff Performance Form ${id}`, evaluation_type_id: type.id,
-    default_scale_id: scale.id, status: 'PUBLISHED',
+    default_scale_id: scale.id, status: 'DRAFT',
   });
   formId = form.id;
   const section = await create(admin, `/forms/${formId}/sections/`, { title: 'Performance', weight: 100, sort_order: 1 });
@@ -188,6 +188,7 @@ test('1. HR sets up the department, staff and a form with every question type', 
   await question('Number of projects completed', 'NUMBER', 5);
   await question('Date of last one-to-one', 'DATE', 6);
   await question('Describe the main achievement', 'TEXT', 7);
+  expect((await api(admin, 'PATCH', `/forms/${formId}/`, { status: 'PUBLISHED' })).status).toBe(200);
 
   manager = await signIn(browser, managerLogin, PASSWORD);
   employee = await signIn(browser, employeeLogin, PASSWORD);

@@ -52,6 +52,17 @@ def ensure_unused(what, *querysets):
         raise ValidationError(IN_USE.format(what))
 
 
+def ensure_not_published(form):
+    """People may be answering a published form, so its questions stay as they are."""
+    if form.status == 'PUBLISHED':
+        raise ValidationError("This form is published. Unpublish it before changing its sections or questions.")
+
+
+def ensure_has_questions(has_questions):
+    if not has_questions:
+        raise ValidationError("Add at least one question before publishing this form.")
+
+
 def is_admin(user):
     if user.is_staff or user.is_superuser:
         return True
@@ -102,6 +113,8 @@ class EvaluationFormListCreateView(APIView):
     def post(self, request):
         serializer = CreateEvaluationFormSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get('status') == 'PUBLISHED':
+            ensure_has_questions(any(s.get('questions') for s in request.data.get('sections') or []))
         form = serializer.save(created_by=request.user)
 
         # Re-fetch with prefetches for detailed response
@@ -149,6 +162,8 @@ class EvaluationFormDetailView(APIView):
 
         serializer = CreateEvaluationFormSerializer(form, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get('status') == 'PUBLISHED' and form.status != 'PUBLISHED':
+            ensure_has_questions(FormQuestion.objects.filter(section__form=form).exists())
         updated_form = serializer.save()
 
         # Update published_at timestamp if status toggled
@@ -197,6 +212,7 @@ class FormAddSectionView(APIView):
 
         if not (is_admin(request.user) or form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can modify form sections")
+        ensure_not_published(form)
 
         serializer = CreateSectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -218,6 +234,7 @@ class FormSectionDetailView(APIView):
             raise NotFound("Section not found")
         if not (is_admin(request.user) or section.form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can delete form sections")
+        ensure_not_published(section.form)
         ensure_unused("This section", EvaluationAnswer.objects.filter(question__section=section),
                       EvaluationSectionScore.objects.filter(section=section))
         section.delete()
@@ -234,6 +251,7 @@ class FormAddQuestionView(APIView):
 
         if not (is_admin(request.user) or section.form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can modify form questions")
+        ensure_not_published(section.form)
 
         serializer = CreateQuestionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -250,6 +268,7 @@ class FormQuestionDetailView(APIView):
             raise NotFound("Question not found")
         if not (is_admin(request.user) or question.section.form.created_by_id == request.user.id):
             raise PermissionDenied("Only administrators or the creator can delete questions")
+        ensure_not_published(question.section.form)
         ensure_unused("This question", EvaluationAnswer.objects.filter(question=question))
         question.delete()
         return Response({"success": True, "message": "Question deleted successfully"})

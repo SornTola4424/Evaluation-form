@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileSpreadsheet,
@@ -168,13 +168,17 @@ export default function FormsBuilderPage() {
     { label: "", label_km: "", score_value: 3 },
   ]);
 
+  // The form asked for last. A slower answer about another form must not replace it.
+  const wantedFormId = useRef<number | null>(null);
+
   const handleInspectForm = async (id: number) => {
+    wantedFormId.current = id;
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/proxy/v1/forms/${id}/`);
       if (res.ok) {
         const detail = await res.json();
-        setSelectedFormDetail(detail);
+        if (wantedFormId.current === id) setSelectedFormDetail(detail);
         // Keep the form's card in the list in step after a section or question is added or removed
         const sections: Array<{ questions?: unknown[] }> = detail.sections || [];
         setForms((prev) =>
@@ -192,11 +196,11 @@ export default function FormsBuilderPage() {
     } catch {
       toast.error(t("Failed to load form details", "ទាញព័ត៌មានទម្រង់មិនបាន"));
     } finally {
-      setDetailLoading(false);
+      if (wantedFormId.current === id) setDetailLoading(false);
     }
   };
 
-  const loadData = async (scopeToLoad: "MINE" | "TEMPLATES" | "ALL" = formScope) => {
+  const loadData = async (scopeToLoad: "MINE" | "TEMPLATES" | "ALL" = formScope, openFormId?: number) => {
     setLoading(true);
     try {
       let formsUrl = "/api/proxy/v1/forms/";
@@ -217,8 +221,9 @@ export default function FormsBuilderPage() {
         const formData = await fRes.json();
         const arr = Array.isArray(formData) ? formData : (Array.isArray(formData?.results) ? formData.results : []);
         setForms(arr);
-        if (arr.length > 0) {
-          handleInspectForm(arr[0].id);
+        const toOpen = openFormId ?? arr[0]?.id;
+        if (toOpen) {
+          handleInspectForm(toOpen);
         } else {
           setSelectedFormDetail(null);
         }
@@ -284,8 +289,10 @@ export default function FormsBuilderPage() {
         setFormCode("");
         setFormName("");
         setFormDescription("");
-        await loadData();
-        handleInspectForm(newForm.id);
+        // Show the new form at once, so the next section cannot go to the form shown before
+        wantedFormId.current = newForm.id;
+        setSelectedFormDetail(newForm);
+        await loadData(formScope, newForm.id);
       } else {
         const err = await res.json();
         toast.error(err.error || err.detail || "Failed to create form");
@@ -477,6 +484,8 @@ export default function FormsBuilderPage() {
     setShowAddQuestionModal(true);
   };
 
+  const canEditQuestions = selectedFormDetail?.status !== "PUBLISHED";
+
   const handleDeleteForm = async (id: number, name: string) => {
     if (!confirm(t(`Are you sure you want to delete form "${name}"?`, `តើអ្នកពិតជាចង់លុបទម្រង់ "${name}" មែនទេ?`))) return;
     try {
@@ -512,10 +521,7 @@ export default function FormsBuilderPage() {
           ? `Form "${form.name}" is now PUBLISHED and open for responses!`
           : `Form "${form.name}" has been set to DRAFT.`
       );
-      loadData();
-      if (selectedFormDetail?.id === form.id) {
-        handleInspectForm(form.id);
-      }
+      loadData(formScope, form.id);
       if (shareModalForm?.id === form.id) {
         setShareModalForm({ ...shareModalForm, status: nextStatus });
       }
@@ -785,13 +791,15 @@ export default function FormsBuilderPage() {
                     <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
                     <span>{t("Preview", "មើលសាកល្បង")}</span>
                   </button>
-                  <button
-                    onClick={() => setShowAddSectionModal(true)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{t("Add Section", "បន្ថែមផ្នែក")}</span>
-                  </button>
+                  {canEditQuestions && !detailLoading && (
+                    <button
+                      onClick={() => setShowAddSectionModal(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{t("Add Section", "បន្ថែមផ្នែក")}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -815,19 +823,26 @@ export default function FormsBuilderPage() {
                   <p className="text-[11px] text-muted-foreground">
                     {selectedFormDetail.code} · {selectedFormDetail.type_name}
                   </p>
+                  {!canEditQuestions && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                      {t("Unpublish this form to change its sections or questions.", "ឈប់ផ្សាយទម្រង់នេះសិន ដើម្បីកែផ្នែក ឬសំណួរ។")}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-3 max-h-[550px] overflow-y-auto pr-1">
                   {selectedFormDetail.sections?.length === 0 ? (
                     <div className="py-8 text-center text-muted-foreground border border-dashed border-border rounded-xl p-4">
                       <p className="mb-2">{t("No sections yet.", "មិនទាន់មានផ្នែក។")}</p>
-                      <button
-                        onClick={() => setShowAddSectionModal(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>{t("Add First Section", "បន្ថែមផ្នែកដំបូង")}</span>
-                      </button>
+                      {canEditQuestions && (
+                        <button
+                          onClick={() => setShowAddSectionModal(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>{t("Add First Section", "បន្ថែមផ្នែកដំបូង")}</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     selectedFormDetail.sections?.map((sec, idx) => (
@@ -850,20 +865,24 @@ export default function FormsBuilderPage() {
                             <span className="text-xs font-bold text-blue-600 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded">
                               {sec.weight}%
                             </span>
-                            <button
-                              onClick={() => openAddQuestionModal(sec.id)}
-                              className="p-1 rounded hover:bg-accent text-blue-600"
-                              title={t("Add Question to Section", "បន្ថែមសំណួរក្នុងផ្នែក")}
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteSection(sec.id, sec.title)}
-                              className="p-1 rounded hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 text-muted-foreground"
-                              title={t("Delete Section", "លុបផ្នែក")}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEditQuestions && (
+                              <button
+                                onClick={() => openAddQuestionModal(sec.id)}
+                                className="p-1 rounded hover:bg-accent text-blue-600"
+                                title={t("Add Question to Section", "បន្ថែមសំណួរក្នុងផ្នែក")}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canEditQuestions && (
+                              <button
+                                onClick={() => handleDeleteSection(sec.id, sec.title)}
+                                className="p-1 rounded hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 text-muted-foreground"
+                                title={t("Delete Section", "លុបផ្នែក")}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -874,14 +893,16 @@ export default function FormsBuilderPage() {
                               <p className="text-[11px] text-muted-foreground italic">
                                 {t("No questions in this section yet.", "ផ្នែកនេះមិនទាន់មានសំណួរ។")}
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => openAddQuestionModal(sec.id)}
-                                className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline font-semibold"
-                              >
-                                <Plus className="w-3 h-3" />
-                                <span>{t("Add Question", "បន្ថែមសំណួរ")}</span>
-                              </button>
+                              {canEditQuestions && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAddQuestionModal(sec.id)}
+                                  className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline font-semibold"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>{t("Add Question", "បន្ថែមសំណួរ")}</span>
+                                </button>
+                              )}
                             </div>
                           ) : (
                             sec.questions?.map((q, qIdx) => (
@@ -930,13 +951,15 @@ export default function FormsBuilderPage() {
                                   )}
                                 </div>
 
-                                <button
-                                  onClick={() => handleDeleteQuestion(q.id)}
-                                  className="p-1 rounded hover:bg-red-50 hover:text-red-600 text-muted-foreground opacity-60 group-hover:opacity-100 transition-opacity"
-                                  title={t("Delete Question", "លុបសំណួរ")}
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {canEditQuestions && (
+                                  <button
+                                    onClick={() => handleDeleteQuestion(q.id)}
+                                    className="p-1 rounded hover:bg-red-50 hover:text-red-600 text-muted-foreground opacity-60 group-hover:opacity-100 transition-opacity"
+                                    title={t("Delete Question", "លុបសំណួរ")}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             ))
                           )}

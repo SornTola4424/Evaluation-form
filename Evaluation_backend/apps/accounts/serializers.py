@@ -80,7 +80,7 @@ class UserRegisterSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'username', 'email', 'password', 'first_name', 'last_name',
-            'first_name_km', 'last_name_km', 'phone', 'gender', 'user_type'
+            'first_name_km', 'last_name_km', 'phone', 'gender'
         ]
 
     def validate_username(self, value):
@@ -95,14 +95,14 @@ class UserRegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         password = validated_data.pop('password')
-        user = User(**validated_data)
+        # Anyone can sign up, so nobody chooses their own access: HR makes someone a manager or HR
+        user = User(**validated_data, user_type='STAFF')
         user.set_password(password)
         user.status = 'ACTIVE'
         user.is_active = True
         user.save()
 
-        # Teachers and students are told apart by user_type; everyone who signs up can
-        # evaluate and be evaluated, like accounts that HR creates.
+        # Everyone who signs up can evaluate and be evaluated, like accounts that HR creates.
         from apps.accounts.models import DEFAULT_ROLE_CODES, Role, UserRole
         for role in Role.objects.filter(code__in=DEFAULT_ROLE_CODES):
             UserRole.objects.get_or_create(user=user, role=role)

@@ -88,7 +88,7 @@ const emptyForm: UserFormState = {
   last_name_km: "",
   employee_code: "",
   phone: "",
-  user_type: "STUDENT",
+  user_type: "STAFF",
   status: "ACTIVE",
   is_active: true,
   is_staff: false,
@@ -101,6 +101,10 @@ const emptyForm: UserFormState = {
 };
 
 const PAGE_SIZE = 15;
+
+// The user type picked when creating or editing an account: one of the three roles.
+const ROLE_CHOICES = ["HR", "MANAGER", "STAFF"];
+const mainRole = (codes: string[]) => ROLE_CHOICES.find((c) => codes.includes(c)) || "STAFF";
 
 export default function AdminUsersPage() {
   const { user: currentUser } = useAuth();
@@ -281,16 +285,15 @@ export default function AdminUsersPage() {
     setModalOpen(true);
   };
 
-  const toggleRole = (code: string) => {
-    setForm((prev) => ({
-      ...prev,
-      role_codes: prev.role_codes.includes(code)
-        ? prev.role_codes.filter((c) => c !== code)
-        : [...prev.role_codes, code],
-    }));
-  };
-
   const roleName = (code: string) => roleLabel(code, t);
+
+  // Two people can have the same name; then the username tells them apart
+  const personName = (m: { first_name: string | null; last_name: string | null; username: string }) =>
+    `${m.first_name || ""} ${m.last_name || ""}`.trim() || m.username;
+  const nameCounts = new Map<string, number>();
+  for (const m of meta?.managers || []) nameCounts.set(personName(m), (nameCounts.get(personName(m)) || 0) + 1);
+  const managerLabel = (m: Parameters<typeof personName>[0]) =>
+    (nameCounts.get(personName(m)) || 0) > 1 ? `${personName(m)} (${m.username})` : personName(m);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -654,13 +657,15 @@ export default function AdminUsersPage() {
                     {t("User Type", "ប្រភេទគណនី")}
                   </label>
                   <select
-                    value={form.user_type}
-                    onChange={(e) => setForm({ ...form, user_type: e.target.value })}
+                    value={mainRole(form.role_codes)}
+                    onChange={(e) => setForm({ ...form, role_codes: [e.target.value] })}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                   >
-                    <option value="STUDENT">{t("Student", "សិស្សនិស្សិត")}</option>
-                    <option value="TEACHER">{t("Teacher", "គ្រូ")}</option>
-                    <option value="STAFF">{t("Staff", "បុគ្គលិក")}</option>
+                    {ROLE_CHOICES.map((code) => (
+                      <option key={code} value={code}>
+                        {roleName(code)}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -754,7 +759,7 @@ export default function AdminUsersPage() {
                         .filter((m) => !editingUser || m.id !== editingUser.id)
                         .map((m) => (
                           <option key={m.id} value={m.id}>
-                            {`${m.first_name || ""} ${m.last_name || ""}`.trim() || m.username}
+                            {managerLabel(m)}
                           </option>
                         ))}
                     </select>
@@ -765,32 +770,8 @@ export default function AdminUsersPage() {
               {/* Roles & Flags */}
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {t("RBAC Roles & Access", "តួនាទី និងសិទ្ធិប្រើប្រាស់")}
+                  {t("Access", "សិទ្ធិប្រើប្រាស់")}
                 </h3>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {(meta?.roles || []).map((r) => {
-                    const checked = form.role_codes.includes(r.code);
-                    return (
-                      <label
-                        key={r.id}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
-                          checked
-                            ? "border-blue-500 bg-blue-50/70 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                            : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleRole(r.code)}
-                          className="rounded text-blue-600"
-                        />
-                        <span className="truncate">{roleName(r.code)}</span>
-                      </label>
-                    );
-                  })}
-                </div>
 
                 <div className="flex flex-wrap gap-4 pt-2">
                   <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">

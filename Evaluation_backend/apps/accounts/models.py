@@ -128,11 +128,11 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
             all_m = list(self.memberships.all())
             primary = [m for m in all_m if m.is_primary]
             m = primary[0] if primary else (all_m[0] if all_m else None)
-            return m.org_unit.name if m and m.org_unit else "Engineering"
+            return m.org_unit.name if m and m.org_unit else None
         m = self.memberships.select_related('org_unit').filter(is_primary=True).first()
         if not m:
             m = self.memberships.select_related('org_unit').first()
-        return m.org_unit.name if m and m.org_unit else "Engineering"
+        return m.org_unit.name if m and m.org_unit else None
 
     @property
     def position_title(self):
@@ -140,11 +140,11 @@ class User(AbstractBaseUser, OracleEmptyStringCleanMixin):
             all_m = list(self.memberships.all())
             primary = [m for m in all_m if m.is_primary]
             m = primary[0] if primary else (all_m[0] if all_m else None)
-            return m.position.title if m and m.position else "Software Engineer"
+            return m.position.title if m and m.position else None
         m = self.memberships.select_related('position').filter(is_primary=True).first()
         if not m:
             m = self.memberships.select_related('position').first()
-        return m.position.title if m and m.position else "Software Engineer"
+        return m.position.title if m and m.position else None
 
     def has_perm(self, perm, obj=None):
         if self.is_superuser:

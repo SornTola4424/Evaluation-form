@@ -104,7 +104,7 @@ Opening an HR page from another account shows **Administrators only**, and the s
 | Who wrote a peer or subordinate evaluation | Never | Never | Yes |
 | Peer or subordinate scores | Only when at least 3 people answered | Same | Always |
 
-Teachers and students are told apart by the account's *User Type*, not by a role. A teacher sees *Student Reports* instead of *Team Reports*, limited to the students who chose them.
+Teachers and students are told apart by the account's *User Type*, not by a role. A teacher sees *Student Reports* instead of *Team Reports*, limited to the students who chose them. Signing up always creates a *Staff* account; HR gives the *Manager* and *HR* roles.
 
 ### 3.2 Sample Data and Demo Accounts
 
@@ -115,7 +115,7 @@ cd Evaluation_backend && venv/bin/python khmer_reset_data.py --yes   # deletes e
 cd ../evaluation_front && npx playwright test full-system --headed   # types in all the data in Chrome
 ```
 
-`khmer_reset_data.py` keeps the `admin` account and the configuration tables (roles, permissions, rating scales and bands, evaluation types, system settings, notification templates). It deletes everything else, including competencies and academic periods. The form builder needs at least one competency. On 23 December 2026 the reset was run with `COMPETENCIES` and `ACADEMIC_PERIODS` added to its keep list, because no screen exists for creating them.
+`khmer_reset_data.py` keeps the `admin` account and the configuration tables (roles, permissions, rating scales and bands, evaluation types, system settings, notification templates), and the competencies and academic periods, because no screen exists for creating them. It deletes everything else. The form builder needs at least one competency: on a new database, `seed_demo_data` adds them.
 
 Every account below uses the password `12345678`, except `admin`, which uses `admin123`.
 
@@ -294,7 +294,7 @@ Other actions in *Users*:
    5. For a choice question, add options with **Add Option**, or use a *Quick Preset*.
    6. Tick *Required Question* and *Include in Scoring* as needed.
 4. **Preview** shows the form as people will see it.
-5. Press **Publish**. Only published forms can be used in a cycle.
+5. Press **Publish**. Only published forms can be used in a cycle. An empty form cannot be published, and a published form cannot be changed until it is unpublished.
 
 A review form needs at least one scored rating question. A form, section or question that already has answers cannot be deleted; unpublish it instead.
 
@@ -730,7 +730,7 @@ erDiagram
 | `IS_SYSTEM` | `NUMBER(1)` | `NOT NULL` |
 | `CREATED_AT` | `TIMESTAMP(6)` | `NOT NULL` |
 
-The table holds exactly three rows: `HR`, `MANAGER` and `STAFF`. [`sql/three_roles.sql`](../Evaluation_backend/sql/three_roles.sql) moved an older database to them:
+The table holds exactly three rows: `HR`, `MANAGER` and `STAFF`. [`sql/three_roles.sql`](../Evaluation_backend/sql/three_roles.sql) moves an older database to them; a new database starts with them:
 
 | Old roles | Became |
 | :--- | :--- |

@@ -188,17 +188,11 @@ test('1. HR types in 5 departments, 2 positions, 5 managers and 25 staff', async
     await field(modal, 'First Name').fill(p.first);
     await field(modal, 'Last Name').fill(p.last);
     await field(modal, 'Employee Code').fill(`T31-${String(everyone.indexOf(p) + 1).padStart(2, '0')}-${RUN}`);
-    await field(modal, 'User Type').selectOption('STAFF');
+    await field(modal, 'User Type').selectOption(p.role);
     await field(modal, 'Password').fill(PASSWORD);
     await field(modal, 'Department').selectOption({ label: deptName(p.dept) });
     await field(modal, 'Position').selectOption({ label: p.role === 'MANAGER' ? `Department Manager ${RUN}` : `Officer ${RUN}` });
     if (managerName) await field(modal, 'Manager').selectOption({ label: managerName });
-    // Exactly one role: Manager or Staff
-    for (const role of ['HR', 'Manager', 'Staff']) {
-      const box = modal.getByRole('checkbox', { name: role, exact: true });
-      const want = role === (p.role === 'MANAGER' ? 'Manager' : 'Staff');
-      if ((await box.isChecked()) !== want) await box.click();
-    }
     await modal.getByRole('button', { name: 'Create User' }).click();
     await expect(modal).toHaveCount(0);
   };

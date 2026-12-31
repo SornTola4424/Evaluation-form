@@ -1336,12 +1336,9 @@ SELECT cycle_id, final_grade, COUNT(*) AS people,
 -- =====================================================================
 -- 15. SEED DATA  (schema-qualified)
 -- =====================================================================
-INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('SUPER_ADMIN', 'Super Administrator', 'Full system access', 1);
-INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('HR_ADMIN',    'HR Administrator',    'Manage cycles, forms, results', 1);
-INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('MANAGER',     'Manager',             'Evaluate team, approve, calibrate', 1);
-INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('EVALUATOR',   'Evaluator',           'Fill assigned evaluations', 1);
-INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('EVALUATEE',   'Employee',            'View own results, goals, appeal', 1);
-INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('VIEWER',      'Read-only Viewer',    'Read-only reports', 1);
+INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('HR',      'HR',      'Human resources: users, forms, cycles, results, reports and settings', 1);
+INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('MANAGER', 'Manager', 'Reviews and approves the team, sees team reports', 1);
+INSERT INTO SORNTOLA.ROLES (code, name, description, is_system) VALUES ('STAFF',   'Staff',   'Fills in evaluations, sees own results, goals and appeals', 1);
 
 INSERT INTO SORNTOLA.EVALUATION_TYPES (code, name, is_anonymous_default) VALUES ('PERFORMANCE', 'Annual Performance Review', 0);
 INSERT INTO SORNTOLA.EVALUATION_TYPES (code, name, is_anonymous_default) VALUES ('PROBATION',   'Probation Review', 0);

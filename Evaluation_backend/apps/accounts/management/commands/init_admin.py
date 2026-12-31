@@ -1,10 +1,17 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from apps.accounts.models import HR, User, Role, UserRole
 
 class Command(BaseCommand):
     help = 'Initialize default administrator account'
 
     def handle(self, *args, **options):
+        hr_role = Role.objects.filter(code=HR).first()
+        if hr_role is None:
+            raise CommandError(
+                "The database has no HR role. It was created with the old roles: "
+                "run sql/three_roles.sql, then init_admin again."
+            )
+
         admin_user = User.objects.filter(username='admin').first()
         if not admin_user:
             admin_user = User.objects.create_superuser(
@@ -23,9 +30,7 @@ class Command(BaseCommand):
             admin_user.save()
             self.stdout.write(self.style.SUCCESS(f'Updated superuser: {admin_user.username}'))
 
-        hr_role = Role.objects.filter(code=HR).first()
-        if hr_role:
-            UserRole.objects.get_or_create(user=admin_user, role=hr_role)
-            self.stdout.write(self.style.SUCCESS('Assigned HR role.'))
+        UserRole.objects.get_or_create(user=admin_user, role=hr_role)
+        self.stdout.write(self.style.SUCCESS('Assigned HR role.'))
 
         self.stdout.write(self.style.SUCCESS(f'Admin setup complete. Roles: {admin_user.get_role_codes()}'))
